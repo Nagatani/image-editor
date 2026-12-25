@@ -3,6 +3,7 @@ import './App.css';
 import init, * as wasm from './pkg/image_app.js';
 import ReactCrop, { type Crop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
+import { toEditableImage } from './utils/toEditableImage';
 import { useImageWorker, type ImageAdjustments } from './hooks/useImageWorker';
 
 // 状態管理のためのReducer
@@ -419,6 +420,7 @@ function App() {
   const debounceTimeoutRef = useRef<number | null>(null);
   const errorTimeoutRef = useRef<number | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const latestFileRef = useRef<File | null>(null);
 
   useEffect(() => {
     console.log('Initializing WASM...');
@@ -514,8 +516,9 @@ function App() {
       return;
     }
 
+    latestFileRef.current = file;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const data = new Uint8Array(event.target?.result as ArrayBuffer);
         
@@ -525,8 +528,21 @@ function App() {
           return;
         }
         
-        const url = URL.createObjectURL(new Blob([data]));
-        dispatch({ type: 'SET_IMAGE', payload: { data, url, fileName: file.name } });
+        let editable: Uint8Array;
+        try {
+          editable = await toEditableImage(file, data);
+        } catch (error) {
+          console.error('Image conversion failed:', error);
+          if (latestFileRef.current === file) {
+            showErrorMessage('画像を読み込めませんでした。ファイルが破損しているか、お使いのブラウザが対応していない形式です。');
+          }
+          return;
+        }
+        // 変換中に別のファイルが選ばれた場合は、古い結果を捨てる
+        if (latestFileRef.current !== file) return;
+        
+        const url = URL.createObjectURL(new Blob([editable]));
+        dispatch({ type: 'SET_IMAGE', payload: { data: editable, url, fileName: file.name } });
         
         // Save initial state to history after image load
         setTimeout(() => {
@@ -666,7 +682,7 @@ function App() {
       }
       if (needsSaturation) {
         processedData = applyAdjustment(processedData, () => 
-          wasm.adjust_saturation(processedData, state.params.saturation * 0.1)
+          wasm.adjust_saturation(processedData, state.params.saturation)
         );
       }
       if (needsTemperature) {

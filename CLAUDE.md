@@ -40,6 +40,7 @@ cargo test --lib --manifest-path crates/image-app/Cargo.toml  # Rust tests
 - `public/assets/` is generated but committed. `npm run dev` does not refresh it, so run
   `./scripts/copy-wasm-assets.sh` after a WASM build when Rust changes affect the worker
 - Processing functions take encoded image bytes and return PNG bytes (`calculate_histogram` returns counts)
+- Rust decodes only PNG, JPEG and TIFF. `src/utils/toEditableImage.ts` converts other formats to PNG on open
 - The adjustment pipeline exists twice: `processImage` in `App.tsx` (fallback) and
   `public/imageWorker.js`. Keep the two in sync
 - Transforms and one-click effects run on the main thread

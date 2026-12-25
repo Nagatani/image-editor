@@ -31,7 +31,7 @@ milliseconds for a square synthetic RGB image of the given size.
 |---|---|---:|---:|---:|
 | basic_adjustments | `brightness` | 3.3 | 12.8 | 50.2 |
 | basic_adjustments | `contrast` | 4.1 | 16.0 | 63.7 |
-| basic_adjustments | `saturation` | 4.0 | 15.7 | 62.7 |
+| basic_adjustments | `saturation` | 3.2 | 12.6 | 50.4 |
 | basic_adjustments | `white_balance` | 3.6 | 14.0 | 55.6 |
 | advanced_adjustments | `hue` | 6.4 | 25.1 | 101 |
 | advanced_adjustments | `exposure` | 3.0 | 11.7 | 46.3 |

@@ -73,7 +73,7 @@ async function processImage(imageData, adjustments, taskId) {
       }
       
       if (adjustments.saturation !== 0) {
-        processedData = wasmModule.adjust_saturation(processedData, adjustments.saturation * 0.1);
+        processedData = wasmModule.adjust_saturation(processedData, adjustments.saturation);
         currentStep++;
         updateProgress(taskId, currentStep, totalSteps, '彩度調整完了');
       }
