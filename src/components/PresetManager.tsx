@@ -2,7 +2,7 @@ import React from 'react';
 
 interface PresetData {
   name: string;
-  params: any; // 型を適切に定義
+  params: Record<string, number>;
 }
 
 interface PresetManagerProps {

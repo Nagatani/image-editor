@@ -58,7 +58,7 @@ class MockWorker {
     }, 10);
   }
   
-  postMessage(message: any) {
+  postMessage(message: { type: string; data: { taskId: string } }) {
     // Simulate processing
     if (message.type === 'PROCESS_IMAGE') {
       setTimeout(() => {
@@ -87,11 +87,11 @@ class MockWorker {
   terminate() {}
 }
 
-global.Worker = MockWorker as any;
+globalThis.Worker = MockWorker as unknown as typeof Worker;
 
 // Mock URL.createObjectURL
-global.URL.createObjectURL = vi.fn(() => 'mock-blob-url');
-global.URL.revokeObjectURL = vi.fn();
+globalThis.URL.createObjectURL = vi.fn(() => 'mock-blob-url');
+globalThis.URL.revokeObjectURL = vi.fn();
 
 // Mock Canvas API
 const mockCanvas = {
@@ -103,14 +103,14 @@ const mockCanvas = {
   height: 1
 };
 
-global.HTMLCanvasElement.prototype.toDataURL = mockCanvas.toDataURL;
-global.HTMLCanvasElement.prototype.toBlob = mockCanvas.toBlob;
+globalThis.HTMLCanvasElement.prototype.toDataURL = mockCanvas.toDataURL;
+globalThis.HTMLCanvasElement.prototype.toBlob = mockCanvas.toBlob;
 
 // Mock document.createElement for canvas
 const originalCreateElement = document.createElement.bind(document);
 document.createElement = vi.fn((tagName: string) => {
   if (tagName === 'canvas') {
-    return mockCanvas as any;
+    return mockCanvas as unknown as HTMLCanvasElement;
   }
   return originalCreateElement(tagName);
 });
@@ -121,7 +121,7 @@ class MockFileReader {
   onerror: (() => void) | null = null;
   result: ArrayBuffer | null = null;
   
-  readAsArrayBuffer(file: File) {
+  readAsArrayBuffer() {
     setTimeout(() => {
       this.result = new ArrayBuffer(100);
       const event = {
@@ -132,7 +132,17 @@ class MockFileReader {
   }
 }
 
-global.FileReader = MockFileReader as any;
+globalThis.FileReader = MockFileReader as unknown as typeof FileReader;
+
+// 「画像調整」パネルのスライダーをラベルで取得する
+const getAdjustmentSlider = (label: RegExp) => {
+  const slider = screen
+    .getByText(label)
+    .closest('.adjustment-item')
+    ?.querySelector<HTMLInputElement>('input[type="range"]');
+  if (!slider) throw new Error(`slider not found: ${label}`);
+  return slider;
+};
 
 describe('Image Processing Integration Tests', () => {
   beforeEach(() => {
@@ -149,7 +159,7 @@ describe('Image Processing Integration Tests', () => {
     
     // Upload a test image
     const file = new File([new ArrayBuffer(100)], 'test.png', { type: 'image/png' });
-    const input = screen.getByLabelText(/画像を選択/);
+    const input = screen.getByLabelText(/ファイルを開く/);
     
     fireEvent.change(input, { target: { files: [file] } });
     
@@ -159,19 +169,19 @@ describe('Image Processing Integration Tests', () => {
     });
     
     // Find brightness slider
-    const brightnessSlider = screen.getByDisplayValue('0');
+    const brightnessSlider = getAdjustmentSlider(/Brightness/);
     
     // Change brightness value
     fireEvent.change(brightnessSlider, { target: { value: '50' } });
     
     // Should trigger processing
     await waitFor(() => {
-      expect(screen.queryByText(/処理中/)).toBeInTheDocument();
+      expect(screen.queryAllByText(/処理中|Processing|Worker処理/).length).toBeGreaterThan(0);
     }, { timeout: 1000 });
     
     // Processing should complete
     await waitFor(() => {
-      expect(screen.queryByText(/処理中/)).not.toBeInTheDocument();
+      expect(screen.queryAllByText(/処理中|Processing|Worker処理/)).toHaveLength(0);
     }, { timeout: 3000 });
   });
 
@@ -185,7 +195,7 @@ describe('Image Processing Integration Tests', () => {
     
     // Upload image
     const file = new File([new ArrayBuffer(100)], 'test.png', { type: 'image/png' });
-    const input = screen.getByLabelText(/画像を選択/);
+    const input = screen.getByLabelText(/ファイルを開く/);
     fireEvent.change(input, { target: { files: [file] } });
     
     await waitFor(() => {
@@ -193,7 +203,7 @@ describe('Image Processing Integration Tests', () => {
     });
     
     // Trigger processing by changing a parameter
-    const contrastSlider = screen.getAllByRole('slider')[1]; // Second slider should be contrast
+    const contrastSlider = getAdjustmentSlider(/Contrast/);
     fireEvent.change(contrastSlider, { target: { value: '1' } });
     
     // Should show processing indicator
@@ -218,7 +228,7 @@ describe('Image Processing Integration Tests', () => {
     
     // Upload image
     const file = new File([new ArrayBuffer(100)], 'test.png', { type: 'image/png' });
-    const input = screen.getByLabelText(/画像を選択/);
+    const input = screen.getByLabelText(/ファイルを開く/);
     fireEvent.change(input, { target: { files: [file] } });
     
     await waitFor(() => {
@@ -226,17 +236,18 @@ describe('Image Processing Integration Tests', () => {
     });
     
     // Rapidly change multiple parameters
-    const sliders = screen.getAllByRole('slider');
+    fireEvent.change(getAdjustmentSlider(/Brightness/), { target: { value: '25' } });
+    fireEvent.change(getAdjustmentSlider(/Contrast/), { target: { value: '10' } });
+    fireEvent.change(getAdjustmentSlider(/Brightness/), { target: { value: '50' } });
+    fireEvent.change(getAdjustmentSlider(/Contrast/), { target: { value: '20' } });
     
-    fireEvent.change(sliders[0], { target: { value: '25' } });
-    fireEvent.change(sliders[1], { target: { value: '0.5' } });
-    fireEvent.change(sliders[0], { target: { value: '50' } });
-    fireEvent.change(sliders[1], { target: { value: '1' } });
+    // The last values win
+    expect(getAdjustmentSlider(/Brightness/)).toHaveValue('50');
+    expect(getAdjustmentSlider(/Contrast/)).toHaveValue('20');
     
-    // Should handle rapid changes gracefully
+    // Processing should start
     await waitFor(() => {
-      // App should still be responsive
-      expect(screen.getByRole('main')).toBeInTheDocument();
+      expect(screen.queryAllByText(/処理中|Processing|Worker処理/).length).toBeGreaterThan(0);
     }, { timeout: 2000 });
     
     // Eventually processing should complete
@@ -249,8 +260,8 @@ describe('Image Processing Integration Tests', () => {
   it('should show worker status correctly', async () => {
     render(<App />);
     
-    // Initially should show worker starting
-    expect(screen.getByText(/Worker Starting/)).toBeInTheDocument();
+    // Main UI (and the worker status) appears once the main-thread WASM is ready
+    expect(await screen.findByText(/Worker Starting/)).toBeInTheDocument();
     
     // Should progress to WASM loading
     await waitFor(() => {

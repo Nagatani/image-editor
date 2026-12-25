@@ -18,9 +18,8 @@ async function initializeWasm() {
   
   try {
     console.log('ImageWorker: Initializing WASM...');
-    // Import WASM module (adjust path for GitHub Pages)
-    const basePath = self.location.origin.includes('github.io') ? '/image-editor' : '';
-    const wasmImport = await import(`${basePath}/assets/image_app.js`);
+    // Resolve relative to this worker so it works under any base path
+    const wasmImport = await import(new URL('./assets/image_app.js', self.location.href).href);
     await wasmImport.default();
     wasmModule = wasmImport;
     isWasmInitialized = true;

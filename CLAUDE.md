@@ -36,6 +36,9 @@ npm run build:wasm         # Build only the WASM module
 ### Testing
 ```bash
 npm test                   # Run Vitest tests
+npm run lint               # Run ESLint
+npm run typecheck          # Type-check (requires src/pkg from a WASM build)
+cargo test --lib --manifest-path crates/image-app/Cargo.toml  # Run Rust tests
 ```
 
 ### Other
