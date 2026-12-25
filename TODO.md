@@ -16,11 +16,10 @@ Known issues and planned work. For what the app can do today, see the [README](R
 
 - [ ] Use the components in `src/components/` from `App.tsx`, or remove them. `App.tsx` currently renders its own controls.
 - [ ] Use the modules in `crates/image-app/src/{adjustments,filters,transforms,utils}/` from `lib.rs`, or remove them. They are not compiled today.
-- [ ] Remove or start using the `rayon` and `wide` dependencies.
 - [ ] Remove debug `console.log` calls.
 
 ## Tooling
 
-- [ ] Migrate from ESLint 9, which is no longer supported, to a supported version.
+- [ ] Move to TypeScript 7 once `typescript-eslint` supports it, then remove the `ignore` entry in `.github/dependabot.yml`.
 
 Performance ideas are listed in [PERFORMANCE.md](PERFORMANCE.md#improvement-ideas).

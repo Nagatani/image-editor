@@ -30,9 +30,7 @@ wasm-pack build \
   --target web \
   --out-dir ../../src/pkg \
   --release \
-  --scope image-editor \
-  -- \
-  --features "simd"
+  --scope image-editor
 
 echo "🔧 Post-processing optimizations..."
 

@@ -453,7 +453,7 @@ function App() {
       const webpSupport = canvas.toDataURL('image/webp').indexOf('data:image/webp') === 0;
       
       // Check AVIF support using a more reliable method
-      let avifSupport = false;
+      let avifSupport: boolean;
       try {
         // Try creating a blob first
         const dataUrl = canvas.toDataURL('image/avif');

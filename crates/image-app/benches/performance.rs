@@ -1,4 +1,5 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId};
+use std::hint::black_box;
+use criterion::{criterion_group, criterion_main, Criterion, BenchmarkId};
 use image::{ImageBuffer, Rgb, DynamicImage, ImageFormat};
 use image_app::*;
 use std::io::Cursor;

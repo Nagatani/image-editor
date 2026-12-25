@@ -5,8 +5,15 @@ updates:
     schedule:
       interval: monthly
     groups:
+      # peer 依存が互いに絡むため、メジャー更新も含めてまとめて更新する
+      eslint:
+        patterns: ["eslint*", "@eslint/*", "typescript-eslint"]
       npm-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint が TypeScript 7 に対応したら外す
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /crates/image-app
@@ -15,6 +22,11 @@ updates:
     groups:
       cargo-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # 新しい 0.25 系は WASM が大幅に大きくなる(Cargo.toml のコメントを参照)。
+      # update-types の指定なので、セキュリティ更新は引き続き届く
+      - dependency-name: image
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
 
   - package-ecosystem: github-actions
     directory: /
