@@ -4,59 +4,50 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Architecture
 
-This is a hybrid React + Rust/WASM image editor application with two main components:
+This is a React + Rust/WASM image editor. There is no server; everything runs in the browser.
 
-1. **Frontend (React/TypeScript)**: Located in `src/`, built with Vite
-   - `App.tsx` contains the main UI with image processing controls and preview
-   - Uses `useReducer` for state management with centralized actions
-   - Integrates `react-image-crop` for cropping functionality
-   - WASM module is loaded asynchronously and UI waits for initialization
+1. **Frontend (React/TypeScript)** in `src/`, built with Vite
+   - `App.tsx` holds the whole UI and its state (`useReducer`)
+   - `hooks/useImageWorker.ts` talks to the Web Worker
+   - `components/` is **not** imported by `App.tsx`; edit `App.tsx` to change the UI
 
-2. **Backend (Rust/WASM)**: Located in `crates/image-app/`
-   - `lib.rs` exposes image processing functions via `wasm-bindgen`
-   - Uses the `image` crate for core image manipulation
-   - Functions include: brightness, contrast, saturation, white balance, rotation, and cropping
-   - Compiled to WASM and outputs to `src/pkg/`
+2. **Image processing (Rust/WASM)** in `crates/image-app/`
+   - `src/lib.rs` contains every function exposed through `wasm-bindgen`
+   - `src/{adjustments,filters,transforms,utils}/` are not declared as modules, so they are not compiled
+
+3. **Web Worker** in `public/imageWorker.js` (plain JavaScript, not bundled)
+   - Applies slider adjustments using the WASM copy in `public/assets/`
 
 ## Common Commands
 
-### Development
 ```bash
-npm run dev                 # Start both Vite dev server and WASM watch mode
-npm run dev:vite           # Start only React dev server
-npm run dev:wasm           # Watch and rebuild WASM on Rust changes
+npm run dev                 # Vite dev server + WASM watch (needs cargo-watch)
+npm run dev:vite            # Vite dev server only
+npm run build               # Optimized WASM, copy to public/assets, then Vite build
+npm run build:wasm          # WASM only, into src/pkg
+npm run preview             # Preview the production build
+npm test -- --run           # Vitest, single run (npm test watches)
+npm run lint                # ESLint
+npm run typecheck           # Type-check (requires src/pkg from a WASM build)
+npm run benchmark           # Criterion benchmarks (add -- --quick for a short run)
+npm run docs                # API docs into docs/ (requires src/pkg)
+cargo test --lib --manifest-path crates/image-app/Cargo.toml  # Rust tests
 ```
-
-### Building
-```bash
-npm run build              # Build WASM first, then build React app
-npm run build:wasm         # Build only the WASM module
-```
-
-### Testing
-```bash
-npm test                   # Run Vitest tests
-npm run lint               # Run ESLint
-npm run typecheck          # Type-check (requires src/pkg from a WASM build)
-cargo test --lib --manifest-path crates/image-app/Cargo.toml  # Run Rust tests
-```
-
-### Other
-```bash
-npm run preview            # Preview production build
-```
-
-## Development Workflow
-
-1. WASM module must be built before the React app can run
-2. Use `npm run dev` to run both the React dev server and WASM watch mode simultaneously
-3. Changes to Rust code in `crates/image-app/` trigger automatic WASM rebuilds
-4. The React app waits for WASM initialization before enabling image processing features
 
 ## Key Implementation Details
 
-- Image processing is done entirely in Rust/WASM for performance
-- All image operations work with raw byte arrays passed between JS and WASM
-- The React app manages UI state and coordinates WASM function calls
-- Images are converted to PNG format for consistent processing
-- WASM functions handle bounds checking and error logging via console
+- `src/pkg/` is generated and not committed; build WASM before running the app, type check or docs
+- `public/assets/` is generated but committed. `npm run dev` does not refresh it, so run
+  `./scripts/copy-wasm-assets.sh` after a WASM build when Rust changes affect the worker
+- Processing functions take encoded image bytes and return PNG bytes (`calculate_histogram` returns counts)
+- The adjustment pipeline exists twice: `processImage` in `App.tsx` (fallback) and
+  `public/imageWorker.js`. Keep the two in sync
+- Transforms and one-click effects run on the main thread
+- `log` in `lib.rs` is a no-op outside wasm32 so that native tests and benchmarks work
+- Known issues are listed in `TODO.md`
+
+## CI
+
+`.github/workflows/deploy.yml` runs all checks on pull requests and deploys `main` to GitHub Pages.
+`main` is protected: changes go through a pull request with the `Rust tests` and
+`Lint, test and build` checks passing. Renaming those jobs requires updating the branch protection.

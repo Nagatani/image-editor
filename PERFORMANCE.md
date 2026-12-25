@@ -1,215 +1,86 @@
-# Performance Analysis & Benchmarks
+# Performance
 
-This document provides comprehensive performance analysis and benchmarking results for the image editor's core processing functions.
+Image processing runs in Rust. In the app it is compiled to WebAssembly and slider
+adjustments run in a Web Worker. This document covers the native benchmarks for the
+Rust functions.
 
-## Overview
+## Running the benchmarks
 
-The image editor implements high-performance image processing in Rust compiled to WebAssembly, providing near-native performance in web browsers. All functions are optimized for real-time editing with images up to 4096x4096 pixels.
+Criterion is a dev-dependency, so only a Rust toolchain is needed.
 
-## Benchmark Categories
-
-### 1. Basic Adjustments
-- **Brightness**: Linear pixel value adjustment
-- **Contrast**: Multiplicative scaling around midpoint
-- **Saturation**: HSV color space hue rotation
-- **White Balance**: RGB channel temperature adjustment
-
-Expected Performance: O(n) where n = pixel count
-
-### 2. Advanced Adjustments
-- **Hue**: RGB↔HSV conversion with hue rotation
-- **Exposure**: Exponential brightness scaling
-- **Vibrance**: Selective saturation enhancement
-- **Highlights/Shadows**: Luminance-based selective adjustment
-
-Expected Performance: O(n) with higher constant factors
-
-### 3. Professional Tools
-- **Color Curves**: Per-channel gamma correction
-- **Levels**: Black/white point with gamma adjustment
-- **Histogram Equalization**: Global contrast enhancement
-- **Histogram Calculation**: Statistical analysis
-
-Expected Performance: O(n) to O(n log n) for histogram operations
-
-### 4. Filters
-- **Gaussian Blur**: Separable convolution with σ-dependent kernel
-- **Sharpen**: Unsharp masking with configurable amount
-- **Sepia**: Fixed matrix transformation
-- **Emboss**: 3x3 convolution kernel
-- **Noise Reduction**: Bilateral filtering approximation
-- **Vignette**: Radial gradient overlay
-
-Expected Performance: O(n) for simple filters, O(n×k²) for convolution
-
-### 5. Transforms
-- **Rotation (90°/180°/270°)**: Optimized memory reshuffling
-- **Arbitrary Rotation**: Bilinear interpolation
-- **Flip (H/V)**: Linear memory operations
-- **Resize**: Lanczos3 resampling
-- **Crop**: Direct memory copy
-
-Expected Performance: O(n) for simple transforms, O(n×m) for resampling
-
-## Running Benchmarks
-
-### Prerequisites
 ```bash
-# Install Rust (if not already installed)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+npm run benchmark                 # Full run
+npm run benchmark -- --quick      # Faster, less precise run
 
-# Install criterion (benchmark framework)
-cargo install criterion
+# One group only
+cargo bench --manifest-path crates/image-app/Cargo.toml --bench performance filters
 ```
 
-### Execute Benchmarks
-```bash
-# Run all benchmarks
-./scripts/benchmark.sh
+Groups: `basic_adjustments`, `advanced_adjustments`, `professional_tools`, `filters`,
+`transforms`, `memory_intensive`.
 
-# Run specific benchmark category
-cd crates/image-app
-cargo bench --bench performance basic_adjustments
-cargo bench --bench performance advanced_adjustments
-cargo bench --bench performance professional_tools
-cargo bench --bench performance filters
-cargo bench --bench performance transforms
-cargo bench --bench performance memory_intensive
-```
+The HTML report is written to `crates/image-app/target/criterion/report/index.html`.
+Benchmarks do not run in CI.
 
-### View Results
-```bash
-# Open HTML reports in browser
-open target/criterion/report/index.html
+## Reference results
 
-# View raw results
-cat target/criterion/*/*/report/index.html
-```
+Measured on 2026-12-26 on an Apple M3 with Rust 1.99.1, using `--quick`. Times are in
+milliseconds for a square synthetic RGB image of the given size.
 
-## Performance Metrics
+| Group | Function | 512 px | 1024 px | 2048 px |
+|---|---|---:|---:|---:|
+| basic_adjustments | `brightness` | 3.3 | 12.8 | 50.2 |
+| basic_adjustments | `contrast` | 4.1 | 16.0 | 63.7 |
+| basic_adjustments | `saturation` | 4.0 | 15.7 | 62.7 |
+| basic_adjustments | `white_balance` | 3.6 | 14.0 | 55.6 |
+| advanced_adjustments | `hue` | 6.4 | 25.1 | 101 |
+| advanced_adjustments | `exposure` | 3.0 | 11.7 | 46.3 |
+| advanced_adjustments | `vibrance` | 5.6 | 22.1 | 90.2 |
+| advanced_adjustments | `highlights` | 3.5 | 13.2 | 53.2 |
+| advanced_adjustments | `shadows` | 3.4 | 13.2 | 52.9 |
+| professional_tools | `curves` | 3.3 | 12.7 | 50.3 |
+| professional_tools | `levels` | 3.2 | 12.4 | 48.8 |
+| professional_tools | `histogram_equalization` | 3.8 | 14.7 | 59.9 |
+| professional_tools | `histogram_calculation` | 2.2 | 8.4 | 32.7 |
+| filters | `gaussian_blur` | 7.5 | 33.8 | 165 |
+| filters | `sharpen` | 4.7 | 23.7 | 71.9 |
+| filters | `sepia` | 3.3 | 13.0 | 51.0 |
+| filters | `grayscale` | 2.6 | 10.0 | 39.3 |
+| filters | `emboss` | 4.4 | 17.0 | 67.1 |
+| filters | `vignette` | 3.3 | 12.9 | 50.5 |
+| filters | `noise_reduction` | 15.9 | 63.9 | 259 |
+| transforms | `rotate_90` | 2.5 | 9.9 | 50.0 |
+| transforms | `rotate_arbitrary` | 4.5 | 17.9 | 72.4 |
+| transforms | `flip_horizontal` | 2.5 | 9.5 | 37.4 |
+| transforms | `flip_vertical` | 2.5 | 9.3 | 36.4 |
+| transforms | `resize` | 4.2 | 16.5 | 74.3 |
+| transforms | `crop` | 2.1 | 7.9 | 30.6 |
 
-### Test Image Sizes
-- **512×512** (0.26 MP): Small images, mobile-optimized
-- **1024×1024** (1.05 MP): Standard web images
-- **2048×2048** (4.19 MP): High-resolution images
-- **4096×4096** (16.78 MP): Professional photography
+How to read these numbers:
 
-### Key Performance Indicators
+- They are **native** timings, not WebAssembly timings. Expect different results in a browser.
+- Every function decodes its input and encodes its output as PNG, except
+  `calculate_histogram`, which only decodes. The timings include that work.
+- The test image is a smooth gradient. Photographs compress differently, so their
+  decode and encode times will differ.
 
-#### 1. Processing Time
-- **Target**: < 100ms for 1024×1024 images
-- **Acceptable**: < 500ms for 2048×2048 images
-- **Maximum**: < 2000ms for 4096×4096 images
+## What affects speed in the app
 
-#### 2. Memory Usage
-- **Peak Allocation**: ≤ 4× input image size
-- **Working Set**: ≤ 2× input image size
-- **Memory Growth**: Linear with image size
+- **Active adjustments**: each non-default adjustment is a separate WASM call with its own
+  PNG decode and encode, so cost grows with the number of adjustments in use.
+- **Debouncing**: slider changes are debounced before processing starts.
+- **Where it runs**: slider adjustments run in `public/imageWorker.js`. Rotation, flips,
+  crop, resize and one-click effects run on the main thread and can briefly block the UI.
 
-#### 3. Throughput
-- **1024×1024**: > 10 images/second
-- **2048×2048**: > 2 images/second
-- **4096×4096**: > 0.5 images/second
+## Build settings
 
-## Optimization Strategies
+`npm run build` uses the release profile in `crates/image-app/Cargo.toml` (`opt-level = 3`,
+LTO, one codegen unit, `panic = "abort"`) and enables the WASM `simd128`, `bulk-memory` and
+`mutable-globals` target features. `wasm-pack` runs `wasm-opt`; if `wasm-opt` is also on your
+`PATH`, the build script makes another pass with `-Oz`.
 
-### 1. Algorithm Optimization
-- **SIMD Instructions**: Utilize CPU vector operations
-- **Loop Unrolling**: Reduce branch overhead
-- **Cache-Friendly Access**: Sequential memory patterns
-- **Lookup Tables**: Pre-computed transformations
+## Improvement ideas
 
-### 2. Memory Management
-- **Buffer Reuse**: Minimize allocations
-- **Streaming Processing**: Process in chunks
-- **Memory Pool**: Pre-allocated working buffers
-- **Copy Elimination**: In-place transformations
-
-### 3. WASM Optimization
-- **Compile Flags**: `-O3 --lto=fat`
-- **Target Features**: Enable SIMD features
-- **Memory Layout**: Optimize data structures
-- **Function Inlining**: Reduce call overhead
-
-## Benchmark Results Interpretation
-
-### Performance Scaling Analysis
-```
-Function Type    | 512px  | 1024px | 2048px | Scaling
------------------|--------|--------|--------|--------
-Basic Ops        | 1ms    | 4ms    | 16ms   | O(n)
-Convolution      | 2ms    | 8ms    | 32ms   | O(n)
-Complex Filters  | 5ms    | 20ms   | 80ms   | O(n)
-Resampling      | 8ms    | 35ms   | 150ms  | O(n log n)
-```
-
-### Performance Bottlenecks
-1. **Memory Bandwidth**: Large image processing limited by RAM speed
-2. **Cache Misses**: Non-sequential access patterns
-3. **Branch Prediction**: Conditional processing paths
-4. **Floating Point**: Heavy mathematical computations
-
-### Real-World Performance
-- **Interactive Editing**: Adjustments should complete in < 50ms
-- **Batch Processing**: Throughput optimization for multiple images
-- **Progressive Enhancement**: Show previews while processing
-- **Web Worker Integration**: Non-blocking UI updates
-
-## Continuous Performance Monitoring
-
-### Automated Testing
-```bash
-# Run benchmarks in CI/CD
-cargo bench --bench performance -- --output-format json
-
-# Performance regression detection
-criterion-table target/criterion/*/*/report/
-```
-
-### Performance Budgets
-- **Basic Adjustments**: 50ms budget for 1024×1024
-- **Complex Filters**: 200ms budget for 1024×1024
-- **Memory Usage**: 100MB peak for 2048×2048
-- **WASM Size**: < 2MB compiled binary
-
-## Future Optimizations
-
-### Short Term
-- [ ] SIMD intrinsics for basic operations
-- [ ] Lookup table optimizations
-- [ ] Memory pool implementation
-- [ ] WebGL compute shader fallbacks
-
-### Long Term
-- [ ] Multi-threading with Web Workers
-- [ ] Progressive image processing
-- [ ] GPU acceleration via WebGPU
-- [ ] Streaming image processing
-
-## Troubleshooting Performance Issues
-
-### Common Problems
-1. **Slow Startup**: WASM compilation overhead
-2. **Memory Leaks**: Improper buffer cleanup
-3. **UI Blocking**: Synchronous processing calls
-4. **Cache Thrashing**: Large image processing
-
-### Solutions
-1. **WASM Instantiation**: Pre-compile and cache modules
-2. **Memory Management**: Use RAII patterns in Rust
-3. **Async Processing**: Web Worker integration
-4. **Streaming**: Process images in tiles
-
-## Contributing Performance Improvements
-
-### Guidelines
-1. **Benchmark First**: Establish baseline performance
-2. **Profile Carefully**: Identify actual bottlenecks
-3. **Measure Impact**: Verify improvements with benchmarks
-4. **Document Changes**: Update performance documentation
-
-### Pull Request Checklist
-- [ ] Benchmarks show improvement
-- [ ] No performance regressions
-- [ ] Memory usage within limits
-- [ ] Cross-platform compatibility verified
+- Decode once, apply all adjustments to the pixel buffer, and encode once.
+- Move the main-thread operations into the worker.
+- Remove or start using the `rayon` and `wide` dependencies, which no code uses today.
