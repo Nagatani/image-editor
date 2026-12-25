@@ -11,9 +11,8 @@ echo "================================="
 # Navigate to the Rust crate directory
 cd "$(dirname "$0")/../crates/image-app"
 
-# Clean previous builds
-echo "🧹 Cleaning previous builds..."
-cargo clean
+# Clean previous output (cargo handles incremental rebuilds itself)
+echo "🧹 Cleaning previous output..."
 rm -rf ../../src/pkg
 
 # Build with maximum optimizations
