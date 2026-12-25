@@ -1,55 +1,15 @@
-import { useState, useReducer, useEffect, useCallback, useRef } from 'react';
+import { useState, useReducer, useEffect, useCallback, useRef, useEffectEvent } from 'react';
 import './App.css';
 import init, * as wasm from './pkg/image_app.js';
 import ReactCrop, { type Crop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
+import { canRedo, canUndo, hasUnsavedChanges, redo, saveSnapshot, undo, type Snapshot } from './utils/history';
 import { toEditableImage } from './utils/toEditableImage';
 import { useImageWorker, type ImageAdjustments } from './hooks/useImageWorker';
 
 // 状態管理のためのReducer
 type PresetData = {
   name: string;
-  params: {
-    brightness: number;
-    contrast: number;
-    saturation: number;
-    temperature: number;
-    hue: number;
-    exposure: number;
-    vibrance: number;
-  };
-  blurParams: {
-    sigma: number;
-  };
-  sharpenParams: {
-    amount: number;
-  };
-  vignetteParams: {
-    strength: number;
-    radius: number;
-  };
-  noiseReductionParams: {
-    strength: number;
-  };
-  highlightShadowParams: {
-    highlights: number;
-    shadows: number;
-  };
-  curveParams: {
-    redGamma: number;
-    greenGamma: number;
-    blueGamma: number;
-  };
-  levelsParams: {
-    blackPoint: number;
-    whitePoint: number;
-    gamma: number;
-  };
-};
-
-type HistoryState = {
-  originalImage: { data: Uint8Array, url: string } | null;
-  processedImageUrl: string | null;
   params: {
     brightness: number;
     contrast: number;
@@ -134,7 +94,7 @@ type State = {
     gamma: number;
   };
   presets: PresetData[];
-  history: HistoryState[];
+  history: Snapshot<Omit<State, 'history'>>[];
   historyIndex: number;
 };
 
@@ -297,94 +257,29 @@ function reducer(state: State, action: Action): State {
       return { ...state, isLoading: false, processedImageUrl: action.payload };
     case 'RESET_PARAMS':
       return { ...state, params: initialState.params, blurParams: initialState.blurParams, sharpenParams: initialState.sharpenParams, vignetteParams: initialState.vignetteParams, noiseReductionParams: initialState.noiseReductionParams, highlightShadowParams: initialState.highlightShadowParams, curveParams: initialState.curveParams, levelsParams: initialState.levelsParams };
-    case 'SAVE_TO_HISTORY': {
-      const currentHistoryState: HistoryState = {
-        originalImage: state.originalImage,
-        processedImageUrl: state.processedImageUrl,
-        params: { ...state.params },
-        blurParams: { ...state.blurParams },
-        sharpenParams: { ...state.sharpenParams },
-        vignetteParams: { ...state.vignetteParams },
-        noiseReductionParams: { ...state.noiseReductionParams },
-        highlightShadowParams: { ...state.highlightShadowParams },
-        curveParams: { ...state.curveParams },
-        levelsParams: { ...state.levelsParams },
-      };
-      
-      console.log('SAVE_TO_HISTORY:', {
-        beforeSave: { historyLength: state.history.length, historyIndex: state.historyIndex },
-        saving: !!state.originalImage
-      });
-      
-      // Remove any future history if we're not at the end
-      const newHistory = state.history.slice(0, state.historyIndex + 1);
-      newHistory.push(currentHistoryState);
-      
-      // Limit history to 20 items to prevent memory issues
-      const limitedHistory = newHistory.slice(-20);
-      
-      console.log('SAVE_TO_HISTORY result:', {
-        afterSave: { historyLength: limitedHistory.length, historyIndex: limitedHistory.length - 1 }
-      });
-      
-      return {
-        ...state,
-        history: limitedHistory,
-        historyIndex: limitedHistory.length - 1,
-      };
-    }
-    case 'UNDO': {
-      console.log('UNDO reducer:', { historyIndex: state.historyIndex, historyLength: state.history.length });
-      if (state.historyIndex <= 0) {
-        console.log('Cannot undo: at beginning of history');
-        return state;
-      }
-      
-      const prevState = state.history[state.historyIndex - 1];
-      console.log('Undoing to state:', state.historyIndex - 1);
-      return {
-        ...state,
-        originalImage: prevState.originalImage,
-        processedImageUrl: prevState.processedImageUrl,
-        params: { ...prevState.params },
-        blurParams: { ...prevState.blurParams },
-        sharpenParams: { ...prevState.sharpenParams },
-        vignetteParams: { ...prevState.vignetteParams },
-        noiseReductionParams: { ...prevState.noiseReductionParams },
-        highlightShadowParams: { ...prevState.highlightShadowParams },
-        curveParams: { ...prevState.curveParams },
-        levelsParams: { ...prevState.levelsParams },
-        historyIndex: state.historyIndex - 1,
-      };
-    }
-    case 'REDO': {
-      console.log('REDO reducer:', { historyIndex: state.historyIndex, historyLength: state.history.length });
-      if (state.historyIndex >= state.history.length - 1) {
-        console.log('Cannot redo: at end of history');
-        return state;
-      }
-      
-      const nextState = state.history[state.historyIndex + 1];
-      console.log('Redoing to state:', state.historyIndex + 1);
-      return {
-        ...state,
-        originalImage: nextState.originalImage,
-        processedImageUrl: nextState.processedImageUrl,
-        params: { ...nextState.params },
-        blurParams: { ...nextState.blurParams },
-        sharpenParams: { ...nextState.sharpenParams },
-        vignetteParams: { ...nextState.vignetteParams },
-        noiseReductionParams: { ...nextState.noiseReductionParams },
-        highlightShadowParams: { ...nextState.highlightShadowParams },
-        curveParams: { ...nextState.curveParams },
-        levelsParams: { ...nextState.levelsParams },
-        historyIndex: state.historyIndex + 1,
-      };
-    }
+    case 'SAVE_TO_HISTORY':
+      return saveSnapshot(state);
+    case 'UNDO':
+      return undo(state);
+    case 'REDO':
+      return redo(state);
     default:
       return state;
   }
 }
+
+// 調整値がすべて初期値で、画像処理が不要か
+const isUnadjusted = (state: State) =>
+  Object.values(state.params).every(value => value === 0) &&
+  state.blurParams.sigma === 0 &&
+  state.sharpenParams.amount === 0 &&
+  state.vignetteParams.strength === 0 &&
+  state.noiseReductionParams.strength === 0 &&
+  Object.values(state.highlightShadowParams).every(value => value === 0) &&
+  Object.values(state.curveParams).every(value => value === 1) &&
+  state.levelsParams.blackPoint === 0 &&
+  state.levelsParams.whitePoint === 255 &&
+  state.levelsParams.gamma === 1;
 
 function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -398,8 +293,7 @@ function App() {
     isProcessing: isWorkerProcessing,
     isWorkerReady,
     isWasmInitialized,
-    currentProgress: workerProgress,
-    cancelProcessing
+    currentProgress: workerProgress
   } = useImageWorker();
   const [rotationAngle, setRotationAngle] = useState(0);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
@@ -417,7 +311,8 @@ function App() {
   const [processingProgress, setProcessingProgress] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
-  const debounceTimeoutRef = useRef<number | null>(null);
+  const latestJobRef = useRef(0);
+  const resultUrlRef = useRef<string | null>(null);
   const errorTimeoutRef = useRef<number | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const latestFileRef = useRef<File | null>(null);
@@ -772,180 +667,154 @@ function App() {
     return processedData;
   };
 
-  const applyChanges = () => {
-    console.log('applyChanges called with state:', {
-      hasOriginalImage: !!state.originalImage,
-      isWasmReady,
-      isWorkerFullyReady,
-      isWorkerProcessing,
-      currentProcessingMode: isWorkerFullyReady ? 'Worker' : 'Direct WASM'
-    });
-    
-    if (!state.originalImage || (!isWasmReady && !isWorkerFullyReady) || isWorkerProcessing) {
-      console.log('applyChanges: Early return due to conditions:', {
-        hasOriginalImage: !!state.originalImage,
-        isWasmReady,
-        isWorkerFullyReady,
-        isWorkerProcessing,
-        condition1: !state.originalImage,
-        condition2: (!isWasmReady && !isWorkerFullyReady),
-        condition3: isWorkerProcessing
-      });
-      return;
-    }
-    
-    // Clear any existing debounce timeout and cancel processing
-    if (debounceTimeoutRef.current) {
-      clearTimeout(debounceTimeoutRef.current);
-      cancelProcessing();
-    }
-    
-    // Debounce rapid changes
-    debounceTimeoutRef.current = setTimeout(async () => {
-      // Prefer Worker processing, fallback to direct WASM
-      if (isWorkerFullyReady) {
-        // Use Web Worker for background processing
-        const adjustments: ImageAdjustments = {
-          brightness: state.params.brightness,
-          contrast: state.params.contrast,
-          saturation: state.params.saturation,
-          temperature: state.params.temperature,
-          hue: state.params.hue,
-          exposure: state.params.exposure,
-          vibrance: state.params.vibrance,
-          highlights: state.highlightShadowParams.highlights,
-          shadows: state.highlightShadowParams.shadows,
-          redGamma: state.curveParams.redGamma,
-          greenGamma: state.curveParams.greenGamma,
-          blueGamma: state.curveParams.blueGamma,
-          blackPoint: state.levelsParams.blackPoint,
-          whitePoint: state.levelsParams.whitePoint,
-          gamma: state.levelsParams.gamma,
-          blur: state.blurParams.sigma,
-          sharpen: state.sharpenParams.amount,
-          vignetteStrength: state.vignetteParams.strength,
-          vignetteRadius: state.vignetteParams.radius,
-          noiseReduction: state.noiseReductionParams.strength
-        };
-        
-        console.log('Worker processing: Starting');
-        dispatch({ type: 'START_LOADING' });
-        setProcessingProgress('Worker処理を開始中...');
-        
-        try {
-          const result = await processWithWorker(
-            state.originalImage!.data,
-            adjustments,
-            (progress) => {
-              setProcessingProgress(progress.message);
-            }
-          );
-          
-          if (result.success && result.data) {
-            const url = URL.createObjectURL(new Blob([result.data]));
-            dispatch({ type: 'SET_PROCESSED_IMAGE', payload: url });
-            
-            // Clean up old blob URLs
-            if (state.processedImageUrl && state.processedImageUrl !== state.originalImage!.url) {
-              URL.revokeObjectURL(state.processedImageUrl);
-            }
-          } else {
-            throw new Error(result.error || 'Worker処理に失敗しました');
-          }
-        } catch (error) {
-          console.error('Worker processing failed:', error);
-          const errorMsg = error instanceof Error ? error.message : '画像処理中に予期しないエラーが発生しました';
-          showErrorMessage(`画像処理エラー: ${errorMsg}`);
-        } finally {
-          console.log('Worker processing: Completed');
-          setProcessingProgress('');
-          dispatch({ type: 'STOP_LOADING' });
-        }
-      } else if (isWasmReady) {
-        // Fallback to direct WASM processing
-        console.log('Direct WASM processing: Starting');
-        dispatch({ type: 'START_LOADING' });
-        setProcessingProgress('処理を開始中...');
-        
-        // Add a small delay to ensure loading state is rendered
-        await new Promise(resolve => setTimeout(resolve, 50));
-        
-        try {
-          const processedData = await processImage(state.originalImage!.data);
-          setProcessingProgress('画像を生成中...');
-          
-          // Add another small delay to ensure progress is visible
-          await new Promise(resolve => setTimeout(resolve, 100));
-          
-          const url = URL.createObjectURL(new Blob([processedData]));
-          dispatch({ type: 'SET_PROCESSED_IMAGE', payload: url });
-          
-          if (state.processedImageUrl && state.processedImageUrl !== state.originalImage!.url) {
-            URL.revokeObjectURL(state.processedImageUrl);
-          }
-        } catch (error) {
-          console.error('Fallback processing failed:', error);
-          const errorMsg = error instanceof Error ? error.message : '画像処理中に予期しないエラーが発生しました';
-          showErrorMessage(`画像処理エラー: ${errorMsg}`);
-        } finally {
-          console.log('Direct WASM processing: Completed');
-          setProcessingProgress('');
-          dispatch({ type: 'STOP_LOADING' });
-        }
-      }
-    }, 150); // 150ms debounce
+  // 処理結果を表示し、以前の処理結果の URL を解放する。元画像の URL は履歴が参照するので解放しない
+  const showResult = (data: Uint8Array) => {
+    const url = URL.createObjectURL(new Blob([data]));
+    dispatch({ type: 'SET_PROCESSED_IMAGE', payload: url });
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+    resultUrlRef.current = url;
   };
 
-  // Auto-processing for parameter changes - with debouncing to prevent infinite loops
-  useEffect(() => {
-    if (state.originalImage && !isWorkerProcessing && !state.isLoading) {
-      console.log('useEffect: Parameter changed, triggering processing');
-      const timeoutId = setTimeout(() => {
-        applyChanges();
-      }, 200); // Longer debounce to prevent loops
-      return () => clearTimeout(timeoutId);
-    }
-  }, [
-    state.sharpenParams.amount, 
-    state.blurParams.sigma, 
-    state.params.brightness, 
-    state.params.contrast,
-    state.params.saturation,
-    state.params.temperature,
-    state.params.hue,
-    state.params.exposure,
-    state.params.vibrance,
-    state.vignetteParams.strength,
-    state.vignetteParams.radius,
-    state.noiseReductionParams.strength,
-    state.highlightShadowParams.highlights,
-    state.highlightShadowParams.shadows,
-    state.curveParams.redGamma,
-    state.curveParams.greenGamma,
-    state.curveParams.blueGamma,
-    state.levelsParams.blackPoint,
-    state.levelsParams.whitePoint,
-    state.levelsParams.gamma
-  ]); // Watch all adjustment parameters
-  
-  // Manual processing trigger only
+  const applyAdjustments = useEffectEvent(async (job: number) => {
+    // 処理中に画像や調整値が変わったら、その結果は使わない
+    const isLatest = () => job === latestJobRef.current;
 
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      // Cancel any pending debounce operations
-      if (debounceTimeoutRef.current) {
-        clearTimeout(debounceTimeoutRef.current);
-      }
+    // Prefer Worker processing, fallback to direct WASM
+    if (isWorkerFullyReady) {
+      // Use Web Worker for background processing
+      const adjustments: ImageAdjustments = {
+        brightness: state.params.brightness,
+        contrast: state.params.contrast,
+        saturation: state.params.saturation,
+        temperature: state.params.temperature,
+        hue: state.params.hue,
+        exposure: state.params.exposure,
+        vibrance: state.params.vibrance,
+        highlights: state.highlightShadowParams.highlights,
+        shadows: state.highlightShadowParams.shadows,
+        redGamma: state.curveParams.redGamma,
+        greenGamma: state.curveParams.greenGamma,
+        blueGamma: state.curveParams.blueGamma,
+        blackPoint: state.levelsParams.blackPoint,
+        whitePoint: state.levelsParams.whitePoint,
+        gamma: state.levelsParams.gamma,
+        blur: state.blurParams.sigma,
+        sharpen: state.sharpenParams.amount,
+        vignetteStrength: state.vignetteParams.strength,
+        vignetteRadius: state.vignetteParams.radius,
+        noiseReduction: state.noiseReductionParams.strength
+      };
       
-      // Clean up blob URLs to prevent memory leaks
-      if (state.processedImageUrl && state.processedImageUrl !== state.originalImage?.url) {
-        URL.revokeObjectURL(state.processedImageUrl);
+      console.log('Worker processing: Starting');
+      dispatch({ type: 'START_LOADING' });
+      setProcessingProgress('Worker処理を開始中...');
+      
+      try {
+        const result = await processWithWorker(
+          state.originalImage!.data,
+          adjustments,
+          (progress) => {
+            setProcessingProgress(progress.message);
+          }
+        );
+        
+        if (!isLatest()) return;
+        if (result.success && result.data) {
+          showResult(result.data);
+        } else {
+          throw new Error(result.error || 'Worker処理に失敗しました');
+        }
+      } catch (error) {
+        console.error('Worker processing failed:', error);
+        if (!isLatest()) return;
+        const errorMsg = error instanceof Error ? error.message : '画像処理中に予期しないエラーが発生しました';
+        showErrorMessage(`画像処理エラー: ${errorMsg}`);
+      } finally {
+        console.log('Worker processing: Completed');
+        if (isLatest()) {
+          setProcessingProgress('');
+          dispatch({ type: 'STOP_LOADING' });
+        }
       }
-    };
-  }, [state.processedImageUrl, state.originalImage]);
+    } else if (isWasmReady) {
+      // Fallback to direct WASM processing
+      console.log('Direct WASM processing: Starting');
+      dispatch({ type: 'START_LOADING' });
+      setProcessingProgress('処理を開始中...');
+      
+      // Add a small delay to ensure loading state is rendered
+      await new Promise(resolve => setTimeout(resolve, 50));
+      
+      try {
+        const processedData = await processImage(state.originalImage!.data);
+        setProcessingProgress('画像を生成中...');
+        
+        // Add another small delay to ensure progress is visible
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        if (isLatest()) showResult(processedData);
+      } catch (error) {
+        console.error('Fallback processing failed:', error);
+        if (!isLatest()) return;
+        const errorMsg = error instanceof Error ? error.message : '画像処理中に予期しないエラーが発生しました';
+        showErrorMessage(`画像処理エラー: ${errorMsg}`);
+      } finally {
+        console.log('Direct WASM processing: Completed');
+        if (isLatest()) {
+          setProcessingProgress('');
+          dispatch({ type: 'STOP_LOADING' });
+        }
+      }
+    }
+  });
 
+  // 画像か調整値が変わったら(取り消し・やり直しを含む)、少し待ってから処理する
+  const unadjusted = isUnadjusted(state);
+  useEffect(() => {
+    if (!state.originalImage) return;
+    const job = ++latestJobRef.current;
+    if (unadjusted) {
+      setProcessingProgress('');
+      dispatch({ type: 'SET_PROCESSED_IMAGE', payload: state.originalImage.url });
+      return;
+    }
+    const timeoutId = setTimeout(() => applyAdjustments(job), 300);
+    return () => clearTimeout(timeoutId);
+  }, [
+    unadjusted,
+    state.originalImage,
+    state.params,
+    state.blurParams,
+    state.sharpenParams,
+    state.vignetteParams,
+    state.noiseReductionParams,
+    state.highlightShadowParams,
+    state.curveParams,
+    state.levelsParams
+  ]);
+
+  // 操作が落ち着いたら履歴に記録する。スライダーのドラッグは1回の操作としてまとまる
+  const unsaved = hasUnsavedChanges(state);
+  useEffect(() => {
+    if (!unsaved) return;
+    const timeoutId = setTimeout(() => dispatch({ type: 'SAVE_TO_HISTORY' }), 500);
+    return () => clearTimeout(timeoutId);
+  }, [
+    unsaved,
+    state.originalImage,
+    state.params,
+    state.blurParams,
+    state.sharpenParams,
+    state.vignetteParams,
+    state.noiseReductionParams,
+    state.highlightShadowParams,
+    state.curveParams,
+    state.levelsParams
+  ]);
+
+  useEffect(() => () => {
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+  }, []);
 
   const handleRotate = (angle: 90 | 180 | 270) => {
     if (!state.originalImage || !isWasmReady || isWorkerProcessing) return;
@@ -1452,7 +1321,7 @@ function App() {
               <button 
                 className="header-button" 
                 onClick={handleUndo}
-                disabled={state.history.length === 0 || state.historyIndex <= 0}
+                disabled={!canUndo(state)}
                 title={`元に戻す (履歴: ${state.history.length}, 位置: ${state.historyIndex})`}
               >
                 ↶ 元に戻す
@@ -1460,7 +1329,7 @@ function App() {
               <button 
                 className="header-button" 
                 onClick={handleRedo}
-                disabled={state.history.length === 0 || state.historyIndex >= state.history.length - 1}
+                disabled={!canRedo(state)}
                 title={`やり直し (履歴: ${state.history.length}, 位置: ${state.historyIndex})`}
               >
                 ↷ やり直し
