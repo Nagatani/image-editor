@@ -34,7 +34,7 @@ class MockWorker {
     }, 10);
   }
   
-  postMessage(message: any) {
+  postMessage(message: { type: string; data: { taskId: string } }) {
     console.log('MockWorker: Received message', message.type, message.data?.taskId);
     if (message.type === 'PROCESS_IMAGE') {
       setTimeout(() => {
@@ -67,11 +67,11 @@ class MockWorker {
   }
 }
 
-global.Worker = MockWorker as any;
+globalThis.Worker = MockWorker as unknown as typeof Worker;
 
 // Mock other browser APIs
-global.URL.createObjectURL = vi.fn(() => 'mock-blob-url');
-global.URL.revokeObjectURL = vi.fn();
+globalThis.URL.createObjectURL = vi.fn(() => 'mock-blob-url');
+globalThis.URL.revokeObjectURL = vi.fn();
 
 const mockCanvas = {
   toDataURL: vi.fn(() => 'data:image/png;base64,mock-data'),
@@ -80,12 +80,12 @@ const mockCanvas = {
   height: 1
 };
 
-global.HTMLCanvasElement.prototype.toDataURL = mockCanvas.toDataURL;
-global.HTMLCanvasElement.prototype.toBlob = mockCanvas.toBlob;
+globalThis.HTMLCanvasElement.prototype.toDataURL = mockCanvas.toDataURL;
+globalThis.HTMLCanvasElement.prototype.toBlob = mockCanvas.toBlob;
 
 const originalCreateElement = document.createElement.bind(document);
 document.createElement = vi.fn((tagName: string) => {
-  if (tagName === 'canvas') return mockCanvas as any;
+  if (tagName === 'canvas') return mockCanvas as unknown as HTMLCanvasElement;
   return originalCreateElement(tagName);
 });
 
@@ -104,7 +104,7 @@ class MockFileReader {
   }
 }
 
-global.FileReader = MockFileReader as any;
+globalThis.FileReader = MockFileReader as unknown as typeof FileReader;
 
 describe('Processing State Debug Tests', () => {
   beforeEach(() => {
@@ -116,12 +116,12 @@ describe('Processing State Debug Tests', () => {
     console.log('Rendering App...');
     render(<App />);
     
-    // Check if app loads
-    expect(screen.getByText('Rust/WASM Image Editor')).toBeInTheDocument();
-    
     // Check for loading indicator (WASM loading)
     const loader = screen.queryByText(/WASMモジュールをロード中/);
     console.log('WASM Loader found:', !!loader);
+    
+    // Check if app loads
+    expect(await screen.findByText('PhotoFlow Studio')).toBeInTheDocument();
     
     // Wait for WASM to initialize
     await waitFor(() => {
@@ -158,7 +158,7 @@ describe('Processing State Debug Tests', () => {
     }, { timeout: 1000 });
     
     // Check if sliders are enabled
-    const sliders = screen.getAllByRole('slider');
+    const sliders = screen.getAllByRole<HTMLInputElement>('slider');
     console.log('Number of sliders found:', sliders.length);
     console.log('First slider disabled:', sliders[0]?.disabled);
     

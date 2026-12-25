@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { globalIgnores } from 'eslint/config'
 
 export default tseslint.config([
-  globalIgnores(['dist']),
+  // src/pkg と public/assets は wasm-pack の生成物
+  globalIgnores(['dist', 'src/pkg', 'public/assets', 'crates/*/target']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

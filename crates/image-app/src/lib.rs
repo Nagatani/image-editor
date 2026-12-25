@@ -63,11 +63,6 @@ mod tests {
     use super::*;
     use image::{ImageBuffer, Rgb};
 
-    // Mock the log function for tests
-    fn log(_s: &str) {
-        // No-op for tests
-    }
-
     fn create_test_image() -> DynamicImage {
         let img = ImageBuffer::from_fn(100, 100, |x, y| {
             Rgb([(x % 256) as u8, (y % 256) as u8, 128])
@@ -209,11 +204,16 @@ mod tests {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = console)]
     fn log(s: &str);
 }
+
+// wasm 以外(cargo test / cargo bench)では console.log を呼べないため何もしない
+#[cfg(not(target_arch = "wasm32"))]
+fn log(_s: &str) {}
 
 // --- ヘルパー関数 ---
 fn to_bytes(img: &DynamicImage) -> Vec<u8> {
