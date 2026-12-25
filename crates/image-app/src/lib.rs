@@ -124,6 +124,36 @@ mod tests {
         assert_eq!(processed.height(), 100);
     }
 
+    fn saturate_pixel(pixel: [u8; 4], value: f32) -> [u8; 4] {
+        let img = DynamicImage::ImageRgba8(ImageBuffer::from_pixel(1, 1, image::Rgba(pixel)));
+        load_image(&adjust_saturation(&to_bytes(&img), value)).to_rgba8()[(0, 0)].0
+    }
+
+    #[test]
+    fn test_adjust_saturation() {
+        let pixel = [200, 100, 50, 128];
+        
+        assert_eq!(saturate_pixel(pixel, 0.0), pixel);
+        // -100 で輝度に等しい無彩色になり、透明度は変わらない
+        assert_eq!(saturate_pixel(pixel, -100.0), [124, 124, 124, 128]);
+        // 上げるとチャンネル間の差が広がり、大小関係(色相)は保たれる
+        assert_eq!(saturate_pixel(pixel, 50.0), [238, 88, 13, 128]);
+        // 無彩色は変化しない
+        assert_eq!(saturate_pixel([90, 90, 90, 255], 100.0), [90, 90, 90, 255]);
+    }
+
+    #[test]
+    fn test_tiff_to_png() {
+        let mut tiff = Cursor::new(Vec::new());
+        create_test_image().write_to(&mut tiff, ImageFormat::Tiff).unwrap();
+        
+        let png = convert_tiff_to_png(tiff.get_ref()).unwrap();
+        assert_eq!(image::guess_format(&png).unwrap(), ImageFormat::Png);
+        assert_eq!(load_image(&png).to_rgb8(), create_test_image().to_rgb8());
+        
+        assert!(convert_tiff_to_png(b"broken").is_err());
+    }
+
     #[test]
     fn test_to_grayscale() {
         let test_img = create_test_image();
@@ -247,14 +277,44 @@ pub fn adjust_contrast(image_data: &[u8], value: f32) -> Vec<u8> {
     to_bytes(&processed)
 }
 
+/// 彩度を調整する。`value` は -100(無彩色)〜 0(変化なし)〜 100(2倍)。
+/// 各画素の輝度と透明度は維持する。
 #[wasm_bindgen]
 pub fn adjust_saturation(image_data: &[u8], value: f32) -> Vec<u8> {
     let img = load_image(image_data);
+    let factor = (1.0 + value / 100.0).max(0.0);
     
+    let saturate = |rgb: &mut [u8]| {
+        let luma = 0.299 * rgb[0] as f32 + 0.587 * rgb[1] as f32 + 0.114 * rgb[2] as f32;
+        for channel in rgb {
+            // u8 への変換は 0〜255 に飽和する
+            *channel = (luma + (*channel as f32 - luma) * factor).round() as u8;
+        }
+    };
     
-    let processed = img.huerotate(value as i32);
+    let processed = if img.color().has_alpha() {
+        let mut rgba = img.to_rgba8();
+        rgba.pixels_mut().for_each(|p| saturate(&mut p.0[..3]));
+        DynamicImage::ImageRgba8(rgba)
+    } else {
+        let mut rgb = img.to_rgb8();
+        rgb.pixels_mut().for_each(|p| saturate(&mut p.0));
+        DynamicImage::ImageRgb8(rgb)
+    };
     
     to_bytes(&processed)
+}
+
+/// TIFF を PNG に変換する。読み込めない場合は JavaScript 側で例外になる。
+#[wasm_bindgen]
+pub fn tiff_to_png(image_data: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(convert_tiff_to_png(image_data)?)
+}
+
+// JsError は wasm 以外では生成できないため、テストできるよう処理本体を分けている
+fn convert_tiff_to_png(image_data: &[u8]) -> image::ImageResult<Vec<u8>> {
+    let img = image::load_from_memory_with_format(image_data, ImageFormat::Tiff)?;
+    Ok(to_bytes(&img))
 }
 
 #[wasm_bindgen]

@@ -4,8 +4,6 @@ Known issues and planned work. For what the app can do today, see the [README](R
 
 ## Known issues
 
-- [ ] **Saturation shifts hue instead**: `adjust_saturation` in `crates/image-app/src/lib.rs` calls `huerotate`, so the Saturation slider rotates colors rather than changing their intensity.
-- [ ] **WebP, AVIF, BMP and TIFF files can be opened but not edited**: the file picker accepts them, but the `image` crate is built with only the `png` and `jpeg` features, so decoding fails.
 - [ ] **Undo does not record slider changes on their own**: history is saved when an image is loaded and around transforms and one-click effects only.
 - [ ] **`useEffect` dependency warning in `App.tsx`**: `react-hooks/exhaustive-deps` reports missing dependencies. Adding them could re-trigger processing, so this needs care.
 
