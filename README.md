@@ -57,7 +57,7 @@ https://nagatani.github.io/image-editor/
 
 ### Additional Libraries
 - **react-image-crop** - Interactive image cropping component
-- **npm-run-all** - Parallel script execution
+- **npm-run-all2** - Parallel script execution
 - **cargo-watch** - Auto-rebuilding for development
 
 ## 🚀 Live Demo
@@ -67,7 +67,7 @@ Visit the live application: **[PhotoFlow Studio](https://nagatani.github.io/imag
 ## Quick Start
 
 ### Prerequisites
-- **Node.js** (v16 or later)
+- **Node.js** (v24.15 or later recommended; v22.22.2+ also works)
 - **Rust** (latest stable)
 - **wasm-pack** - WebAssembly package manager
 
@@ -120,6 +120,9 @@ npm run build:wasm:optimized # Build optimized WASM for production
 
 # Testing
 npm test                   # Run Vitest tests
+npm run lint               # Run ESLint
+npm run typecheck          # Type-check (requires a WASM build first)
+cargo test --lib --manifest-path crates/image-app/Cargo.toml  # Run Rust tests
 
 # Utilities
 npm run benchmark          # Run performance benchmarks
@@ -295,7 +298,7 @@ npm run build
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Make your changes
-4. Build and test locally (`npm run build && npm test`)
+4. Build and test locally (`npm run build && npm run lint && npm run typecheck && npm test`)
 5. Commit your changes (`git commit -m 'Add amazing feature'`)
 6. Push to the branch (`git push origin feature/amazing-feature`)
 7. Open a Pull Request
