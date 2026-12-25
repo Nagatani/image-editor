@@ -257,6 +257,38 @@ describe('Image Processing Integration Tests', () => {
     }, { timeout: 10000 });
   });
 
+  it('should undo and redo slider changes', async () => {
+    render(<App />);
+    await screen.findByText(/Worker Ready/);
+    const file = new File([new ArrayBuffer(100)], 'test.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText(/ファイルを開く/), { target: { files: [file] } });
+    const undoButton = await screen.findByText(/元に戻す/);
+    const redoButton = screen.getByText(/やり直し/);
+    const settle = () => new Promise(resolve => setTimeout(resolve, 700));
+    await settle();
+    expect(undoButton).toBeDisabled();
+
+    // 続けて動かした分は1回の操作としてまとまる
+    fireEvent.change(getAdjustmentSlider(/Brightness/), { target: { value: '10' } });
+    fireEvent.change(getAdjustmentSlider(/Brightness/), { target: { value: '40' } });
+    await settle();
+    // 記録される前でも取り消せる
+    fireEvent.change(getAdjustmentSlider(/Contrast/), { target: { value: '15' } });
+
+    fireEvent.click(undoButton);
+    expect(getAdjustmentSlider(/Contrast/)).toHaveValue('0');
+    expect(getAdjustmentSlider(/Brightness/)).toHaveValue('40');
+    fireEvent.click(undoButton);
+    expect(getAdjustmentSlider(/Brightness/)).toHaveValue('0');
+    expect(undoButton).toBeDisabled();
+
+    fireEvent.click(redoButton);
+    fireEvent.click(redoButton);
+    expect(getAdjustmentSlider(/Brightness/)).toHaveValue('40');
+    expect(getAdjustmentSlider(/Contrast/)).toHaveValue('15');
+    expect(redoButton).toBeDisabled();
+  });
+
   it('should show worker status correctly', async () => {
     render(<App />);
     

@@ -14,9 +14,9 @@ entirely in your browser and are never uploaded. The user interface is in Japane
 - **Filters**: Gaussian blur, sharpen, vignette, noise reduction, grayscale, sepia, emboss
 - **Transforms**: 90° and free rotation, horizontal and vertical flip, crop, resize with optional aspect ratio lock
 - **Presets**: save slider settings in the browser and apply them to other images
-- **Undo and redo** for transforms and one-click effects
+- **Undo and redo** for slider changes, transforms, one-click effects, presets and reset (up to 19 steps)
 
-See [TODO.md](TODO.md) for known issues.
+See [TODO.md](TODO.md) for planned work.
 
 ## Usage
 
@@ -102,7 +102,8 @@ Rust, the rest with the browser's own decoder.
 Image data passes between JavaScript and Rust as encoded bytes, and each processing function
 returns a PNG. Slider changes are debounced and sent to the Web Worker with the original image,
 so repeated adjustments do not accumulate. If the worker is not ready, they run on the main
-thread. Transforms and one-click effects always run on the main thread and replace the working image.
+thread. Transforms and one-click effects always run on the main thread and replace the working image;
+the current slider adjustments are then applied to the new image.
 
 ## CI and deployment
 

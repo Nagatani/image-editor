@@ -45,7 +45,9 @@ cargo test --lib --manifest-path crates/image-app/Cargo.toml  # Rust tests
   `public/imageWorker.js`. Keep the two in sync
 - Transforms and one-click effects run on the main thread
 - `log` in `lib.rs` is a no-op outside wasm32 so that native tests and benchmarks work
-- Known issues are listed in `TODO.md`
+- Undo history lives in `src/utils/history.ts`; changes are recorded automatically once they settle.
+  Snapshots reference `originalImage.url`, so never revoke that URL
+- Planned work is listed in `TODO.md`
 
 ## CI
 

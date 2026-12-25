@@ -1,11 +1,6 @@
 # TODO
 
-Known issues and planned work. For what the app can do today, see the [README](README.md).
-
-## Known issues
-
-- [ ] **Undo does not record slider changes on their own**: history is saved when an image is loaded and around transforms and one-click effects only.
-- [ ] **`useEffect` dependency warning in `App.tsx`**: `react-hooks/exhaustive-deps` reports missing dependencies. Adding them could re-trigger processing, so this needs care.
+Planned work. For what the app can do today, see the [README](README.md).
 
 ## Features
 
