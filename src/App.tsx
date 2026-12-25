@@ -1257,11 +1257,14 @@ function App() {
     const scaleX = img.naturalWidth / img.width;
     const scaleY = img.naturalHeight / img.height;
 
+    // 四捨五入で画像の外へはみ出さないように、幅と高さを残りの範囲に収める
+    const x = Math.round(crop.x * scaleX);
+    const y = Math.round(crop.y * scaleY);
     const cropParams = {
-      x: Math.round(crop.x * scaleX),
-      y: Math.round(crop.y * scaleY),
-      width: Math.round(crop.width * scaleX),
-      height: Math.round(crop.height * scaleY)
+      x,
+      y,
+      width: Math.min(Math.round(crop.width * scaleX), img.naturalWidth - x),
+      height: Math.min(Math.round(crop.height * scaleY), img.naturalHeight - y)
     };
 
     console.log('Crop parameters:', {

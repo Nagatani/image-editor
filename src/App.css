@@ -211,7 +211,8 @@
   max-width: 100%;
   max-height: 100%;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-  border: 1px solid #444444;
+  /* border だと選択範囲が画像より大きくなり、端までのトリミングが失敗する */
+  outline: 1px solid #444444;
   border-radius: 8px;
 }
 
