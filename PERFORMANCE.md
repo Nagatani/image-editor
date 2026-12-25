@@ -83,4 +83,3 @@ LTO, one codegen unit, `panic = "abort"`) and enables the WASM `simd128`, `bulk-
 
 - Decode once, apply all adjustments to the pixel buffer, and encode once.
 - Move the main-thread operations into the worker.
-- Remove or start using the `rayon` and `wide` dependencies, which no code uses today.
