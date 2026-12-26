@@ -17,14 +17,12 @@ async function initializeWasm() {
   if (isWasmInitialized) return;
   
   try {
-    console.log('ImageWorker: Initializing WASM...');
     // Resolve relative to this worker so it works under any base path
     const wasmImport = await import(new URL('./assets/image_app.js', self.location.href).href);
     await wasmImport.default();
     wasmModule = wasmImport;
     isWasmInitialized = true;
     
-    console.log('ImageWorker: WASM initialized successfully');
     self.postMessage({
       type: 'WASM_INITIALIZED',
       success: true
@@ -323,12 +321,22 @@ self.onmessage = async function(event) {
       }
       break;
       
+    case 'CALCULATE_HISTOGRAM':
+      try {
+        self.postMessage({
+          type: 'HISTOGRAM_COMPLETE',
+          taskId: data.taskId,
+          histogram: wasmModule.calculate_histogram(data.imageData)
+        });
+      } catch (error) {
+        self.postMessage({ type: 'HISTOGRAM_COMPLETE', taskId: data.taskId, error: error.message });
+      }
+      break;
+      
     default:
       console.warn('Unknown message type:', type);
   }
 };
 
 // Initialize immediately
-console.log('ImageWorker: Starting up...');
 self.postMessage({ type: 'WORKER_READY' });
-console.log('ImageWorker: Ready message sent');

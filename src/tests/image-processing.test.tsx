@@ -59,6 +59,12 @@ class MockWorker {
   }
   
   postMessage(message: { type: string; data: { taskId: string } }) {
+    if (message.type === 'CALCULATE_HISTOGRAM') {
+      const histogram = new Uint32Array(768).fill(1);
+      setTimeout(() => {
+        this.onmessage?.({ data: { type: 'HISTOGRAM_COMPLETE', taskId: message.data.taskId, histogram } } as MessageEvent);
+      }, 10);
+    }
     // Simulate processing
     if (message.type === 'PROCESS_IMAGE') {
       setTimeout(() => {
@@ -98,22 +104,13 @@ const mockCanvas = {
   toDataURL: vi.fn(() => 'data:image/png;base64,mock-data'),
   toBlob: vi.fn((callback) => {
     callback(new Blob(['mock'], { type: 'image/png' }));
-  }),
-  width: 1,
-  height: 1
+  })
 };
 
 globalThis.HTMLCanvasElement.prototype.toDataURL = mockCanvas.toDataURL;
 globalThis.HTMLCanvasElement.prototype.toBlob = mockCanvas.toBlob;
 
-// Mock document.createElement for canvas
-const originalCreateElement = document.createElement.bind(document);
-document.createElement = vi.fn((tagName: string) => {
-  if (tagName === 'canvas') {
-    return mockCanvas as unknown as HTMLCanvasElement;
-  }
-  return originalCreateElement(tagName);
-});
+globalThis.HTMLCanvasElement.prototype.getContext = vi.fn(() => null);
 
 // Mock FileReader
 class MockFileReader {
@@ -287,6 +284,31 @@ describe('Image Processing Integration Tests', () => {
     expect(getAdjustmentSlider(/Brightness/)).toHaveValue('40');
     expect(getAdjustmentSlider(/Contrast/)).toHaveValue('15');
     expect(redoButton).toBeDisabled();
+
+    // キーボードでも操作できる
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    expect(getAdjustmentSlider(/Contrast/)).toHaveValue('0');
+    fireEvent.keyDown(document.body, { key: 'Z', metaKey: true, shiftKey: true });
+    expect(getAdjustmentSlider(/Contrast/)).toHaveValue('15');
+
+    // ダイアログを開いている間は、背後の画像を変えない
+    fireEvent.click(screen.getByText(/💾 保存/));
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    expect(getAdjustmentSlider(/Contrast/)).toHaveValue('15');
+  });
+
+  it('should draw the histogram of the opened image', async () => {
+    const context = { clearRect: vi.fn(), fillRect: vi.fn() };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(context as unknown as null);
+    render(<App />);
+    await screen.findByText(/Worker Ready/);
+    expect(context.fillRect).not.toHaveBeenCalled();
+
+    const file = new File([new ArrayBuffer(100)], 'test.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText(/ファイルを開く/), { target: { files: [file] } });
+    await waitFor(() => expect(context.fillRect).toHaveBeenCalledTimes(768));
+    getContext.mockRestore();
   });
 
   it('should show worker status correctly', async () => {
