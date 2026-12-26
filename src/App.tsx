@@ -4,7 +4,9 @@ import init, * as wasm from './pkg/image_app.js';
 import { ReactCrop, type Crop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 import { canRedo, canUndo, hasUnsavedChanges, redo, saveSnapshot, undo, type Snapshot } from './utils/history';
+import { AdjustmentSlider, HistogramDisplay } from './components';
 import { createImageUrl } from './utils/createImageUrl';
+import { getHistoryShortcut } from './utils/shortcuts';
 import { toEditableImage } from './utils/toEditableImage';
 import { useImageWorker, type ImageAdjustments } from './hooks/useImageWorker';
 
@@ -143,13 +145,6 @@ const initialState: State = {
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'SET_IMAGE': {
-      console.log('SET_IMAGE action:', {
-        hasOriginalImage: !!state.originalImage,
-        actionUrl: action.payload.url,
-        fileName: action.payload.fileName,
-        currentHistory: state.history.length,
-        currentIndex: state.historyIndex
-      });
       
       // Update document title when image is loaded
       if (action.payload.fileName) {
@@ -189,11 +184,6 @@ function reducer(state: State, action: Action): State {
         img.src = action.payload.url;
       }
       
-      console.log('SET_IMAGE result:', {
-        newHistory: newState.history.length,
-        newIndex: newState.historyIndex,
-        isNewImage: isCompletelyNewImage
-      });
       
       return newState;
     }
@@ -290,6 +280,7 @@ function App() {
   // Web Worker for background processing
   const { 
     processImage: processWithWorker, 
+    calculateHistogram,
     isReady: isWorkerFullyReady,
     isProcessing: isWorkerProcessing,
     isWorkerReady,
@@ -313,15 +304,14 @@ function App() {
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
   const latestJobRef = useRef(0);
-  const resultUrlRef = useRef<string | null>(null);
+  const resultRef = useRef<{ url: string; data: Uint8Array } | null>(null);
+  const [histogram, setHistogram] = useState<Uint32Array | null>(null);
   const errorTimeoutRef = useRef<number | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const latestFileRef = useRef<File | null>(null);
 
   useEffect(() => {
-    console.log('Initializing WASM...');
     init().then(() => {
-      console.log('WASM initialized successfully');
       setWasmReady(true);
       // Remove automatic START_LOADING - only show processing when actually processing images
     }).catch(error => {
@@ -365,8 +355,7 @@ function App() {
           });
           avifSupport = await hasToBlob as boolean;
         }
-      } catch (e) {
-        console.log('AVIF not supported:', e);
+      } catch {
         avifSupport = false;
       }
       
@@ -388,7 +377,6 @@ function App() {
         avif: avifSupport
       });
       
-      console.log('Format support:', { webp: webpSupport, avif: avifSupport });
     };
     
     checkFormatSupport();
@@ -498,15 +486,6 @@ function App() {
   };
 
   const getWorkerStatusText = () => {
-    // Debug logging (reduced frequency)
-    if (Math.random() < 0.1) { // Only log 10% of the time to reduce spam
-      console.log('Worker Status:', { 
-        isWorkerReady, 
-        isWasmInitialized, 
-        finalReady: isWorkerFullyReady 
-      });
-    }
-    
     if (isWorkerFullyReady) return '🚀 Worker Ready';
     if (isWorkerReady && !isWasmInitialized) return '⚡ WASM Loading...';
     if (isWorkerReady) return '🔧 Worker Initializing...';
@@ -514,13 +493,6 @@ function App() {
   };
 
   const getProcessingMessage = () => {
-    console.log('Processing state DEBUG:', { 
-      workerProgress, 
-      processingProgress, 
-      isWorkerProcessing, 
-      isLoading: state.isLoading,
-      hasOriginalImage: !!state.originalImage
-    });
     
     if (workerProgress) return workerProgress.message;
     if (processingProgress) return processingProgress;
@@ -536,12 +508,6 @@ function App() {
 
   // Optimized processing queue to prioritize fast operations
   const processImage = async (imageData: Uint8Array): Promise<Uint8Array> => {
-    console.log('processImage called with current state:', {
-      sharpenAmount: state.sharpenParams.amount,
-      blurSigma: state.blurParams.sigma,
-      brightness: state.params.brightness,
-      contrast: state.params.contrast
-    });
     let processedData = imageData;
     // let currentData: Uint8Array | null = null;
     
@@ -644,15 +610,9 @@ function App() {
       processedData = wasm.gaussian_blur(processedData, state.blurParams.sigma);
     }
     
-    console.log('Sharpen params check:', {
-      amount: state.sharpenParams.amount,
-      condition: state.sharpenParams.amount > 0
-    });
     if (state.sharpenParams.amount > 0) {
       setProcessingProgress('シャープ効果を適用中...');
-      console.log('Applying sharpen with amount:', state.sharpenParams.amount);
       processedData = wasm.sharpen(processedData, state.sharpenParams.amount);
-      console.log('Sharpen applied, new data length:', processedData.length);
     }
     
     if (state.vignetteParams.strength > 0) {
@@ -672,8 +632,8 @@ function App() {
   const showResult = (data: Uint8Array) => {
     const url = createImageUrl(data);
     dispatch({ type: 'SET_PROCESSED_IMAGE', payload: url });
-    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
-    resultUrlRef.current = url;
+    if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
+    resultRef.current = { url, data };
   };
 
   const applyAdjustments = useEffectEvent(async (job: number) => {
@@ -706,7 +666,6 @@ function App() {
         noiseReduction: state.noiseReductionParams.strength
       };
       
-      console.log('Worker processing: Starting');
       dispatch({ type: 'START_LOADING' });
       setProcessingProgress('Worker処理を開始中...');
       
@@ -731,7 +690,6 @@ function App() {
         const errorMsg = error instanceof Error ? error.message : '画像処理中に予期しないエラーが発生しました';
         showErrorMessage(`画像処理エラー: ${errorMsg}`);
       } finally {
-        console.log('Worker processing: Completed');
         if (isLatest()) {
           setProcessingProgress('');
           dispatch({ type: 'STOP_LOADING' });
@@ -739,7 +697,6 @@ function App() {
       }
     } else if (isWasmReady) {
       // Fallback to direct WASM processing
-      console.log('Direct WASM processing: Starting');
       dispatch({ type: 'START_LOADING' });
       setProcessingProgress('処理を開始中...');
       
@@ -760,7 +717,6 @@ function App() {
         const errorMsg = error instanceof Error ? error.message : '画像処理中に予期しないエラーが発生しました';
         showErrorMessage(`画像処理エラー: ${errorMsg}`);
       } finally {
-        console.log('Direct WASM processing: Completed');
         if (isLatest()) {
           setProcessingProgress('');
           dispatch({ type: 'STOP_LOADING' });
@@ -814,8 +770,34 @@ function App() {
   ]);
 
   useEffect(() => () => {
-    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+    if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
   }, []);
+
+  // 表示中の画像が変わるたびに、ヒストグラムを計算し直す
+  const { originalImage, processedImageUrl } = state;
+  useEffect(() => {
+    if (!originalImage || !isWorkerFullyReady) return;
+    const shown = [originalImage, resultRef.current].find(image => image?.url === processedImageUrl);
+    if (!shown) return;
+    let isStale = false;
+    calculateHistogram(shown.data).then(result => {
+      if (!isStale) setHistogram(result);
+    });
+    return () => { isStale = true; };
+  }, [originalImage, processedImageUrl, isWorkerFullyReady, calculateHistogram]);
+
+  const isDialogOpen = showSaveDialog || showPresetDialog;
+  useEffect(() => {
+    if (isDialogOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const shortcut = getHistoryShortcut(event);
+      if (!shortcut) return;
+      event.preventDefault();
+      dispatch({ type: shortcut === 'undo' ? 'UNDO' : 'REDO' });
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDialogOpen]);
 
   const handleRotate = (angle: 90 | 180 | 270) => {
     if (!state.originalImage || !isWasmReady || isWorkerProcessing) return;
@@ -851,14 +833,12 @@ function App() {
     setTimeout(() => {
       try {
         const flipped = wasm.flip_horizontal(state.originalImage!.data);
-        console.log('Horizontal flip result length:', flipped.length);
         const url = createImageUrl(flipped);
         dispatch({type: 'SET_IMAGE', payload: {data: flipped, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
           dispatch({ type: 'SAVE_TO_HISTORY' });
         }, 100);
-        console.log('History after flip:', state.history.length, 'Index:', state.historyIndex);
       } catch (error) {
         console.error('Horizontal flip failed:', error);
         dispatch({ type: 'SET_PROCESSED_IMAGE', payload: state.originalImage!.url });
@@ -879,7 +859,6 @@ function App() {
     setTimeout(() => {
       try {
         const flipped = wasm.flip_vertical(state.originalImage!.data);
-        console.log('Vertical flip result length:', flipped.length);
         const url = createImageUrl(flipped);
         dispatch({type: 'SET_IMAGE', payload: {data: flipped, url}});
         // Save state after operation for redo functionality
@@ -904,7 +883,6 @@ function App() {
     
     try {
       const rotated = wasm.rotate_arbitrary(state.originalImage.data, rotationAngle);
-      console.log('Arbitrary rotation result length:', rotated.length);
       const url = createImageUrl(rotated);
       dispatch({type: 'SET_IMAGE', payload: {data: rotated, url}});
       // Save state after operation for redo functionality
@@ -925,7 +903,6 @@ function App() {
     
     try {
       const resized = wasm.resize(state.originalImage.data, state.resizeParams.width, state.resizeParams.height);
-      console.log('Resize result length:', resized.length);
       const url = createImageUrl(resized);
       dispatch({type: 'SET_IMAGE', payload: {data: resized, url}});
       // Save state after operation for redo functionality
@@ -966,7 +943,6 @@ function App() {
     setTimeout(() => {
       try {
         const grayscaled = wasm.to_grayscale(state.originalImage!.data);
-        console.log('Grayscale result length:', grayscaled.length);
         const url = createImageUrl(grayscaled);
         dispatch({type: 'SET_IMAGE', payload: {data: grayscaled, url}});
         // Save state after operation for redo functionality
@@ -993,7 +969,6 @@ function App() {
     setTimeout(() => {
       try {
         const sepiaed = wasm.apply_sepia(state.originalImage!.data);
-        console.log('Sepia result length:', sepiaed.length);
         const url = createImageUrl(sepiaed);
         dispatch({type: 'SET_IMAGE', payload: {data: sepiaed, url}});
         // Save state after operation for redo functionality
@@ -1020,7 +995,6 @@ function App() {
     setTimeout(() => {
       try {
         const embossed = wasm.apply_emboss(state.originalImage!.data);
-        console.log('Emboss result length:', embossed.length);
         const url = createImageUrl(embossed);
         dispatch({type: 'SET_IMAGE', payload: {data: embossed, url}});
         // Save state after operation for redo functionality
@@ -1047,7 +1021,6 @@ function App() {
     setTimeout(() => {
       try {
         const equalized = wasm.histogram_equalization(state.originalImage!.data);
-        console.log('Histogram equalization result length:', equalized.length);
         const url = createImageUrl(equalized);
         dispatch({type: 'SET_IMAGE', payload: {data: equalized, url}});
         // Save state after operation for redo functionality
@@ -1071,10 +1044,8 @@ function App() {
   };
 
   const handleSharpenParamChange = (key: keyof State['sharpenParams'], value: string) => {
-    console.log('handleSharpenParamChange called:', key, value);
     dispatch({ type: 'SET_SHARPEN_PARAM', payload: { key, value: Number(value) } });
-    console.log('Sharpen param dispatched, calling applyChanges...');
-    // Use useEffect-like pattern to trigger processing after state update
+    // Processing will be triggered by useEffect
   };
 
   const handleVignetteParamChange = (key: keyof State['vignetteParams'], value: string) => {
@@ -1201,40 +1172,19 @@ function App() {
   };
 
   const handleUndo = () => {
-    console.log('Undo clicked. Current state:', {
-      history: state.history.length,
-      index: state.historyIndex
-    });
     dispatch({ type: 'UNDO' });
   };
 
   const handleRedo = () => {
-    console.log('Redo clicked. Current state:', {
-      history: state.history.length,
-      index: state.historyIndex,
-      canRedo: state.historyIndex < state.history.length - 1
-    });
     dispatch({ type: 'REDO' });
   };
 
   const saveToHistory = () => {
-    console.log('Saving to history. Current state:', {
-      history: state.history.length,
-      index: state.historyIndex,
-      hasImage: !!state.originalImage
-    });
     dispatch({ type: 'SAVE_TO_HISTORY' });
   };
 
   const handleCrop = () => {
     if (!state.originalImage || !crop || !crop.width || !crop.height || !isWasmReady) {
-      console.log('Crop conditions not met:', {
-        hasImage: !!state.originalImage,
-        hasCrop: !!crop,
-        cropWidth: crop?.width,
-        cropHeight: crop?.height,
-        wasmReady: isWasmReady
-      });
       return;
     }
     saveToHistory(); // Save current state before modification
@@ -1242,17 +1192,9 @@ function App() {
 
     const img = imgRef.current;
     if(!img) {
-      console.log('Image ref not available');
       return;
     }
 
-    console.log('Found image element:', {
-      className: img.className,
-      naturalWidth: img.naturalWidth,
-      naturalHeight: img.naturalHeight,
-      displayWidth: img.width,
-      displayHeight: img.height
-    });
 
     const scaleX = img.naturalWidth / img.width;
     const scaleY = img.naturalHeight / img.height;
@@ -1267,12 +1209,6 @@ function App() {
       height: Math.min(Math.round(crop.height * scaleY), img.naturalHeight - y)
     };
 
-    console.log('Crop parameters:', {
-      original: crop,
-      imgDimensions: { natural: { width: img.naturalWidth, height: img.naturalHeight }, display: { width: img.width, height: img.height } },
-      scale: { scaleX, scaleY },
-      final: cropParams
-    });
 
     try {
       const cropped = wasm.crop(
@@ -1282,7 +1218,6 @@ function App() {
         cropParams.width,
         cropParams.height
       );
-      console.log('Crop result length:', cropped.length);
       const url = createImageUrl(cropped);
       dispatch({type: 'SET_IMAGE', payload: {data: cropped, url}});
       // Save state after operation for redo functionality
@@ -1326,7 +1261,7 @@ function App() {
                 className="header-button" 
                 onClick={handleUndo}
                 disabled={!canUndo(state)}
-                title={`元に戻す (履歴: ${state.history.length}, 位置: ${state.historyIndex})`}
+                title="元に戻す (Ctrl/Cmd+Z)"
               >
                 ↶ 元に戻す
               </button>
@@ -1334,7 +1269,7 @@ function App() {
                 className="header-button" 
                 onClick={handleRedo}
                 disabled={!canRedo(state)}
-                title={`やり直し (履歴: ${state.history.length}, 位置: ${state.historyIndex})`}
+                title="やり直し (Ctrl/Cmd+Shift+Z)"
               >
                 ↷ やり直し
               </button>
@@ -1397,6 +1332,8 @@ function App() {
 
         {/* Right Panel - Adjustments */}
         <div className="right-panel">
+          <HistogramDisplay histogramData={histogram} />
+
           <div className="panel-group">
             <div className="panel-header">
               <h3>プリセット</h3>
@@ -1477,29 +1414,15 @@ function App() {
               <h3>回転</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">角度 (degrees)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={-180} 
-                    max={180} 
-                    value={rotationAngle} 
-                    onChange={(e) => setRotationAngle(Number(e.target.value))}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={rotationAngle} 
-                    onChange={(e) => setRotationAngle(Number(e.target.value))}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={-180}
-                    max={180}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="角度 (degrees)"
+                value={rotationAngle}
+                min={-180}
+                max={180}
+                step={1}
+                onChange={(value) => setRotationAngle(Number(value))}
+                disabled={!state.originalImage}
+              />
               <button 
                 className="apply-rotation-button"
                 onClick={handleRotateArbitrary}
@@ -1573,31 +1496,15 @@ function App() {
               <h3>ブラー</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">強度 (sigma)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0} 
-                    max={10} 
-                    step={0.1}
-                    value={state.blurParams.sigma} 
-                    onChange={(e) => handleBlurParamChange('sigma', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.blurParams.sigma} 
-                    onChange={(e) => handleBlurParamChange('sigma', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0}
-                    max={10}
-                    step={0.1}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="強度 (sigma)"
+                value={state.blurParams.sigma}
+                min={0}
+                max={10}
+                step={0.1}
+                onChange={(value) => handleBlurParamChange('sigma', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1606,31 +1513,15 @@ function App() {
               <h3>シャープン</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">強度 (amount)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0} 
-                    max={1} 
-                    step={0.01}
-                    value={state.sharpenParams.amount} 
-                    onChange={(e) => handleSharpenParamChange('amount', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.sharpenParams.amount} 
-                    onChange={(e) => handleSharpenParamChange('amount', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="強度 (amount)"
+                value={state.sharpenParams.amount}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(value) => handleSharpenParamChange('amount', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1639,52 +1530,24 @@ function App() {
               <h3>ビネット効果</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">強度 (Strength)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0} 
-                    max={100} 
-                    value={state.vignetteParams.strength} 
-                    onChange={(e) => handleVignetteParamChange('strength', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.vignetteParams.strength} 
-                    onChange={(e) => handleVignetteParamChange('strength', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0}
-                    max={100}
-                  />
-                </div>
-              </div>
-              <div className="adjustment-item">
-                <label className="adjustment-label">半径 (Radius)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0} 
-                    max={100} 
-                    value={state.vignetteParams.radius} 
-                    onChange={(e) => handleVignetteParamChange('radius', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.vignetteParams.radius} 
-                    onChange={(e) => handleVignetteParamChange('radius', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0}
-                    max={100}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="強度 (Strength)"
+                value={state.vignetteParams.strength}
+                min={0}
+                max={100}
+                step={1}
+                onChange={(value) => handleVignetteParamChange('strength', value)}
+                disabled={!state.originalImage}
+              />
+              <AdjustmentSlider
+                label="半径 (Radius)"
+                value={state.vignetteParams.radius}
+                min={0}
+                max={100}
+                step={1}
+                onChange={(value) => handleVignetteParamChange('radius', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1693,29 +1556,15 @@ function App() {
               <h3>ノイズ除去</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">強度 (Strength)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0} 
-                    max={100} 
-                    value={state.noiseReductionParams.strength} 
-                    onChange={(e) => handleNoiseReductionParamChange('strength', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.noiseReductionParams.strength} 
-                    onChange={(e) => handleNoiseReductionParamChange('strength', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0}
-                    max={100}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="強度 (Strength)"
+                value={state.noiseReductionParams.strength}
+                min={0}
+                max={100}
+                step={1}
+                onChange={(value) => handleNoiseReductionParamChange('strength', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1724,52 +1573,24 @@ function App() {
               <h3>ハイライト・シャドウ</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">ハイライト (Highlights)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={-100} 
-                    max={100} 
-                    value={state.highlightShadowParams.highlights} 
-                    onChange={(e) => handleHighlightShadowParamChange('highlights', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.highlightShadowParams.highlights} 
-                    onChange={(e) => handleHighlightShadowParamChange('highlights', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={-100}
-                    max={100}
-                  />
-                </div>
-              </div>
-              <div className="adjustment-item">
-                <label className="adjustment-label">シャドウ (Shadows)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={-100} 
-                    max={100} 
-                    value={state.highlightShadowParams.shadows} 
-                    onChange={(e) => handleHighlightShadowParamChange('shadows', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.highlightShadowParams.shadows} 
-                    onChange={(e) => handleHighlightShadowParamChange('shadows', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={-100}
-                    max={100}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="ハイライト (Highlights)"
+                value={state.highlightShadowParams.highlights}
+                min={-100}
+                max={100}
+                step={1}
+                onChange={(value) => handleHighlightShadowParamChange('highlights', value)}
+                disabled={!state.originalImage}
+              />
+              <AdjustmentSlider
+                label="シャドウ (Shadows)"
+                value={state.highlightShadowParams.shadows}
+                min={-100}
+                max={100}
+                step={1}
+                onChange={(value) => handleHighlightShadowParamChange('shadows', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1778,81 +1599,33 @@ function App() {
               <h3>カラーカーブ</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">赤チャンネル (Red Gamma)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0.1} 
-                    max={3.0} 
-                    step={0.1}
-                    value={state.curveParams.redGamma} 
-                    onChange={(e) => handleCurveParamChange('redGamma', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.curveParams.redGamma} 
-                    onChange={(e) => handleCurveParamChange('redGamma', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0.1}
-                    max={3.0}
-                    step={0.1}
-                  />
-                </div>
-              </div>
-              <div className="adjustment-item">
-                <label className="adjustment-label">緑チャンネル (Green Gamma)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0.1} 
-                    max={3.0} 
-                    step={0.1}
-                    value={state.curveParams.greenGamma} 
-                    onChange={(e) => handleCurveParamChange('greenGamma', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.curveParams.greenGamma} 
-                    onChange={(e) => handleCurveParamChange('greenGamma', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0.1}
-                    max={3.0}
-                    step={0.1}
-                  />
-                </div>
-              </div>
-              <div className="adjustment-item">
-                <label className="adjustment-label">青チャンネル (Blue Gamma)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0.1} 
-                    max={3.0} 
-                    step={0.1}
-                    value={state.curveParams.blueGamma} 
-                    onChange={(e) => handleCurveParamChange('blueGamma', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.curveParams.blueGamma} 
-                    onChange={(e) => handleCurveParamChange('blueGamma', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0.1}
-                    max={3.0}
-                    step={0.1}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="赤チャンネル (Red Gamma)"
+                value={state.curveParams.redGamma}
+                min={0.1}
+                max={3.0}
+                step={0.1}
+                onChange={(value) => handleCurveParamChange('redGamma', value)}
+                disabled={!state.originalImage}
+              />
+              <AdjustmentSlider
+                label="緑チャンネル (Green Gamma)"
+                value={state.curveParams.greenGamma}
+                min={0.1}
+                max={3.0}
+                step={0.1}
+                onChange={(value) => handleCurveParamChange('greenGamma', value)}
+                disabled={!state.originalImage}
+              />
+              <AdjustmentSlider
+                label="青チャンネル (Blue Gamma)"
+                value={state.curveParams.blueGamma}
+                min={0.1}
+                max={3.0}
+                step={0.1}
+                onChange={(value) => handleCurveParamChange('blueGamma', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1861,77 +1634,33 @@ function App() {
               <h3>レベル補正</h3>
             </div>
             <div className="panel-content">
-              <div className="adjustment-item">
-                <label className="adjustment-label">黒点 (Black Point)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0} 
-                    max={254} 
-                    value={state.levelsParams.blackPoint} 
-                    onChange={(e) => handleLevelsParamChange('blackPoint', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.levelsParams.blackPoint} 
-                    onChange={(e) => handleLevelsParamChange('blackPoint', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0}
-                    max={254}
-                  />
-                </div>
-              </div>
-              <div className="adjustment-item">
-                <label className="adjustment-label">白点 (White Point)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={1} 
-                    max={255} 
-                    value={state.levelsParams.whitePoint} 
-                    onChange={(e) => handleLevelsParamChange('whitePoint', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.levelsParams.whitePoint} 
-                    onChange={(e) => handleLevelsParamChange('whitePoint', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={1}
-                    max={255}
-                  />
-                </div>
-              </div>
-              <div className="adjustment-item">
-                <label className="adjustment-label">ガンマ (Gamma)</label>
-                <div className="adjustment-control">
-                  <input 
-                    type="range" 
-                    min={0.1} 
-                    max={3.0} 
-                    step={0.1}
-                    value={state.levelsParams.gamma} 
-                    onChange={(e) => handleLevelsParamChange('gamma', e.target.value)}
-                    className="adjustment-slider"
-                    disabled={!state.originalImage}
-                  />
-                  <input 
-                    type="number" 
-                    value={state.levelsParams.gamma} 
-                    onChange={(e) => handleLevelsParamChange('gamma', e.target.value)}
-                    className="adjustment-input"
-                    disabled={!state.originalImage}
-                    min={0.1}
-                    max={3.0}
-                    step={0.1}
-                  />
-                </div>
-              </div>
+              <AdjustmentSlider
+                label="黒点 (Black Point)"
+                value={state.levelsParams.blackPoint}
+                min={0}
+                max={254}
+                step={1}
+                onChange={(value) => handleLevelsParamChange('blackPoint', value)}
+                disabled={!state.originalImage}
+              />
+              <AdjustmentSlider
+                label="白点 (White Point)"
+                value={state.levelsParams.whitePoint}
+                min={1}
+                max={255}
+                step={1}
+                onChange={(value) => handleLevelsParamChange('whitePoint', value)}
+                disabled={!state.originalImage}
+              />
+              <AdjustmentSlider
+                label="ガンマ (Gamma)"
+                value={state.levelsParams.gamma}
+                min={0.1}
+                max={3.0}
+                step={0.1}
+                onChange={(value) => handleLevelsParamChange('gamma', value)}
+                disabled={!state.originalImage}
+              />
             </div>
           </div>
 
@@ -1991,31 +1720,16 @@ function App() {
                 const step = paramKey === 'exposure' ? 0.1 : 1;
                 
                 return (
-                  <div key={key} className="adjustment-item">
-                    <label className="adjustment-label">{label}</label>
-                    <div className="adjustment-control">
-                      <input 
-                        type="range" 
-                        min={min} 
-                        max={max} 
-                        step={step}
-                        value={state.params[paramKey]} 
-                        onChange={(e) => handleParamChange(paramKey, e.target.value)}
-                        className="adjustment-slider"
-                        disabled={!state.originalImage}
-                      />
-                      <input 
-                        type="number" 
-                        min={min} 
-                        max={max} 
-                        step={step}
-                        value={state.params[paramKey]} 
-                        onChange={(e) => handleParamChange(paramKey, e.target.value)}
-                        className="adjustment-input"
-                        disabled={!state.originalImage}
-                      />
-                    </div>
-                  </div>
+                  <AdjustmentSlider
+                    key={key}
+                    label={label}
+                    value={state.params[paramKey]}
+                    min={min}
+                    max={max}
+                    step={step}
+                    onChange={(value) => handleParamChange(paramKey, value)}
+                    disabled={!state.originalImage}
+                  />
                 );
               })}
             </div>
@@ -2122,19 +1836,7 @@ function App() {
 
 
       {/* Processing Overlay */}
-      {(() => {
-        const shouldShow = (state.isLoading || isWorkerProcessing) && state.originalImage;
-        if (Math.random() < 0.1) { // Reduce log frequency
-          console.log('Processing Overlay Decision:', {
-            shouldShow,
-            isLoading: state.isLoading,
-            isWorkerProcessing,
-            hasOriginalImage: !!state.originalImage,
-            originalImageUrl: state.originalImage?.url
-          });
-        }
-        return shouldShow;
-      })() && (
+      {(state.isLoading || isWorkerProcessing) && state.originalImage && (
         <>
           <div className="processing-overlay"></div>
           <div className="processing-indicator">

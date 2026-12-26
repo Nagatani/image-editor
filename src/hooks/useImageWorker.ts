@@ -52,6 +52,8 @@ export function useImageWorker() {
   const currentTaskIdRef = useRef<string | null>(null);
   const processingCallbackRef = useRef<ProcessingCallback | null>(null);
   const progressCallbackRef = useRef<ProgressCallback | null>(null);
+  const histogramCallbacksRef = useRef(new Map<number, (histogram: Uint32Array | null) => void>());
+  const nextHistogramIdRef = useRef(0);
   
   /**
    * Initialize Web Worker
@@ -141,6 +143,12 @@ export function useImageWorker() {
               }
               break;
               
+            case 'HISTOGRAM_COMPLETE':
+              if (data.error) console.error('Histogram calculation failed:', data.error);
+              histogramCallbacksRef.current.get(data.taskId)?.(data.histogram ?? null);
+              histogramCallbacksRef.current.delete(data.taskId);
+              break;
+              
             default:
               console.warn('Unknown worker message type:', type);
           }
@@ -219,6 +227,21 @@ export function useImageWorker() {
   }, [isWasmInitialized]);
   
   /**
+   * Count the pixels per channel and level. Resolves to null when the calculation fails
+   */
+  const calculateHistogram = useCallback((imageData: Uint8Array): Promise<Uint32Array | null> => {
+    return new Promise((resolve) => {
+      if (!workerRef.current || !isWasmInitialized) {
+        resolve(null);
+        return;
+      }
+      const taskId = nextHistogramIdRef.current++;
+      histogramCallbacksRef.current.set(taskId, resolve);
+      workerRef.current.postMessage({ type: 'CALCULATE_HISTOGRAM', data: { imageData, taskId } });
+    });
+  }, [isWasmInitialized]);
+  
+  /**
    * Cancel current processing task
    */
   const cancelProcessing = useCallback(() => {
@@ -242,6 +265,7 @@ export function useImageWorker() {
   
   return {
     processImage,
+    calculateHistogram,
     cancelProcessing,
     isReady,
     isProcessing,

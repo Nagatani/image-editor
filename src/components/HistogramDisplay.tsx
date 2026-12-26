@@ -1,11 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 
 interface HistogramDisplayProps {
+  /** 赤・緑・青の順に256階調ずつ並んだ画素数。画像がないときは null */
   histogramData: Uint32Array | null;
   width?: number;
   height?: number;
 }
 
+const CHANNEL_COLORS = ['rgb(200, 60, 60)', 'rgb(60, 170, 60)', 'rgb(70, 110, 230)'];
+
+/** 表示中の画像の RGB ヒストグラム */
 export const HistogramDisplay: React.FC<HistogramDisplayProps> = ({
   histogramData,
   width = 256,
@@ -14,50 +18,25 @@ export const HistogramDisplay: React.FC<HistogramDisplayProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (!histogramData || !canvasRef.current) return;
-
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvasRef.current?.getContext('2d');
     if (!ctx) return;
-
-    // Clear canvas
     ctx.clearRect(0, 0, width, height);
+    if (!histogramData) return;
 
-    // Find max value for normalization
-    let maxValue = 0;
-    for (let i = 0; i < 256; i++) {
-      const r = histogramData[i];
-      const g = histogramData[i + 256];
-      const b = histogramData[i + 512];
-      maxValue = Math.max(maxValue, r, g, b);
-    }
-
+    const maxValue = histogramData.reduce((max, count) => Math.max(max, count), 0);
     if (maxValue === 0) return;
 
-    // Draw histogram
+    // 重なった部分が明るくなるように、色を足し合わせる
+    ctx.globalCompositeOperation = 'lighter';
     const barWidth = width / 256;
-    
-    for (let i = 0; i < 256; i++) {
-      const x = i * barWidth;
-      
-      // Red channel
-      const r = histogramData[i];
-      const rHeight = (r / maxValue) * height;
-      ctx.fillStyle = `rgba(255, 0, 0, 0.5)`;
-      ctx.fillRect(x, height - rHeight, barWidth, rHeight);
-      
-      // Green channel
-      const g = histogramData[i + 256];
-      const gHeight = (g / maxValue) * height;
-      ctx.fillStyle = `rgba(0, 255, 0, 0.5)`;
-      ctx.fillRect(x, height - gHeight, barWidth, gHeight);
-      
-      // Blue channel
-      const b = histogramData[i + 512];
-      const bHeight = (b / maxValue) * height;
-      ctx.fillStyle = `rgba(0, 0, 255, 0.5)`;
-      ctx.fillRect(x, height - bHeight, barWidth, bHeight);
-    }
+    CHANNEL_COLORS.forEach((color, channel) => {
+      ctx.fillStyle = color;
+      for (let level = 0; level < 256; level++) {
+        const barHeight = (histogramData[channel * 256 + level] / maxValue) * height;
+        ctx.fillRect(level * barWidth, height - barHeight, barWidth, barHeight);
+      }
+    });
+    ctx.globalCompositeOperation = 'source-over';
   }, [histogramData, width, height]);
 
   return (
@@ -67,11 +46,13 @@ export const HistogramDisplay: React.FC<HistogramDisplayProps> = ({
       </div>
       <div className="panel-content">
         <div className="histogram-container">
-          <canvas 
+          <canvas
             ref={canvasRef}
             width={width}
             height={height}
             className="histogram-canvas"
+            role="img"
+            aria-label="RGB ヒストグラム"
           />
           <div className="histogram-labels">
             <span>0</span>

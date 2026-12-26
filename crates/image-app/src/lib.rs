@@ -238,12 +238,12 @@ mod tests {
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = console)]
-    fn log(s: &str);
+    fn warn(s: &str);
 }
 
-// wasm 以外(cargo test / cargo bench)では console.log を呼べないため何もしない
+// wasm 以外(cargo test / cargo bench)では console.warn を呼べないため何もしない
 #[cfg(not(target_arch = "wasm32"))]
-fn log(_s: &str) {}
+fn warn(_s: &str) {}
 
 // --- ヘルパー関数 ---
 fn to_bytes(img: &DynamicImage) -> Vec<u8> {
@@ -270,8 +270,7 @@ pub fn adjust_brightness(image_data: &[u8], value: i32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn adjust_contrast(image_data: &[u8], value: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    
+
     let processed = img.adjust_contrast(value);
     
     to_bytes(&processed)
@@ -326,7 +325,7 @@ pub fn rotate(image_data: &[u8], angle: u32) -> Vec<u8> {
         180 => img.rotate180(),
         270 => img.rotate270(),
         _ => {
-            log(&format!("Warning: Unsupported rotation angle {}, returning original image", angle));
+            warn(&format!("Unsupported rotation angle {}, returning original image", angle));
             img
         },
     };
@@ -337,30 +336,22 @@ pub fn rotate(image_data: &[u8], angle: u32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn crop(image_data: &[u8], x: u32, y: u32, width: u32, height: u32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Crop function called");
-    
-    
+
     if x + width > img.width() || y + height > img.height() {
-        log("Error: Crop area is out of bounds.");
+        warn("Crop area is out of bounds.");
         return image_data.to_vec();
     }
     
     let processed = img.crop_imm(x, y, width, height);
-    log("Crop successful");
     
     to_bytes(&processed)
 }
 
-
 #[wasm_bindgen]
 pub fn adjust_white_balance(image_data: &[u8], value: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("White balance adjustment function called");
-    
+
     if value == 0.0 {
-        log("No white balance adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -412,7 +403,6 @@ pub fn adjust_white_balance(image_data: &[u8], value: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("White balance adjustment successful");
     
     to_bytes(&processed)
 }
@@ -420,11 +410,8 @@ pub fn adjust_white_balance(image_data: &[u8], value: f32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn flip_horizontal(image_data: &[u8]) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Flip horizontal function called");
-    
+
     let processed = img.fliph();
-    log("Horizontal flip successful");
     
     to_bytes(&processed)
 }
@@ -432,11 +419,8 @@ pub fn flip_horizontal(image_data: &[u8]) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn flip_vertical(image_data: &[u8]) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Flip vertical function called");
-    
+
     let processed = img.flipv();
-    log("Vertical flip successful");
     
     to_bytes(&processed)
 }
@@ -444,10 +428,7 @@ pub fn flip_vertical(image_data: &[u8]) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn rotate_arbitrary(image_data: &[u8], angle: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Arbitrary rotation function called");
-    
-    
+
     // Convert angle to radians
     let angle_rad = angle * std::f32::consts::PI / 180.0;
     
@@ -510,26 +491,20 @@ pub fn rotate_arbitrary(image_data: &[u8], angle: f32) -> Vec<u8> {
         
         image::DynamicImage::ImageRgb8(rotated)
     };
-    
-    log("Arbitrary rotation successful");
-    
+
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn resize(image_data: &[u8], width: u32, height: u32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Resize function called");
-    
+
     if width == 0 || height == 0 {
-        log("Error: Width and height must be greater than 0");
+        warn("Width and height must be greater than 0");
         return image_data.to_vec();
     }
-    
-    
+
     let processed = img.resize(width, height, image::imageops::FilterType::Lanczos3);
-    log("Resize successful");
     
     to_bytes(&processed)
 }
@@ -537,9 +512,7 @@ pub fn resize(image_data: &[u8], width: u32, height: u32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn to_grayscale(image_data: &[u8]) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Grayscale conversion function called");
-    
+
     // Use optimized grayscale conversion instead of built-in method
     let mut rgb_img = img.to_rgb8();
     let mut pixels = rgb_img.as_flat_samples_mut();
@@ -567,11 +540,9 @@ pub fn to_grayscale(image_data: &[u8]) -> Vec<u8> {
     
     if let Some(gray_buffer) = gray_img {
         let processed = image::DynamicImage::ImageLuma8(gray_buffer);
-        log("Optimized grayscale conversion successful");
         to_bytes(&processed)
     } else {
         // Fallback to built-in method if optimization fails
-        log("Fallback to built-in grayscale conversion");
         let processed = img.grayscale();
         to_bytes(&processed)
     }
@@ -580,9 +551,7 @@ pub fn to_grayscale(image_data: &[u8]) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn apply_sepia(image_data: &[u8]) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Sepia effect function called");
-    
+
     // Convert to RGB8 format first to ensure we can modify pixels
     let mut rgb_img = img.to_rgb8();
     
@@ -602,7 +571,6 @@ pub fn apply_sepia(image_data: &[u8]) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Sepia effect successful");
     
     to_bytes(&processed)
 }
@@ -610,16 +578,12 @@ pub fn apply_sepia(image_data: &[u8]) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn gaussian_blur(image_data: &[u8], sigma: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Gaussian blur function called");
-    
+
     if sigma <= 0.0 {
-        log("Sigma must be greater than 0, returning original image");
         return image_data.to_vec();
     }
     
     let processed = img.blur(sigma);
-    log("Gaussian blur successful");
     
     to_bytes(&processed)
 }
@@ -627,11 +591,8 @@ pub fn gaussian_blur(image_data: &[u8], sigma: f32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn sharpen(image_data: &[u8], amount: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Sharpen function called");
-    
+
     if amount <= 0.0 {
-        log("Amount must be greater than 0, returning original image");
         return image_data.to_vec();
     }
     
@@ -688,7 +649,6 @@ pub fn sharpen(image_data: &[u8], amount: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(output);
-    log("Sharpen successful");
     
     to_bytes(&processed)
 }
@@ -696,12 +656,8 @@ pub fn sharpen(image_data: &[u8], amount: f32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn adjust_hue(image_data: &[u8], shift: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Hue adjustment function called");
-    
-    
+
     if shift == 0.0 {
-        log("No hue shift needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -771,7 +727,6 @@ pub fn adjust_hue(image_data: &[u8], shift: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Hue adjustment successful");
     
     to_bytes(&processed)
 }
@@ -779,11 +734,8 @@ pub fn adjust_hue(image_data: &[u8], shift: f32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn adjust_exposure(image_data: &[u8], stops: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Exposure adjustment function called");
-    
+
     if stops == 0.0 {
-        log("No exposure adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -810,18 +762,14 @@ pub fn adjust_exposure(image_data: &[u8], stops: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Exposure adjustment successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn adjust_vibrance(image_data: &[u8], amount: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    
-    log("Vibrance adjustment function called");
-    
+
     if amount == 0.0 {
-        log("No vibrance adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -912,17 +860,14 @@ pub fn adjust_vibrance(image_data: &[u8], amount: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Vibrance adjustment successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn apply_vignette(image_data: &[u8], strength: f32, radius: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Vignette effect function called");
     
     if strength == 0.0 {
-        log("No vignette effect needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -975,17 +920,14 @@ pub fn apply_vignette(image_data: &[u8], strength: f32, radius: f32) -> Vec<u8> 
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Vignette effect successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn reduce_noise(image_data: &[u8], strength: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Noise reduction function called");
     
     if strength <= 0.0 {
-        log("No noise reduction needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -1063,14 +1005,12 @@ pub fn reduce_noise(image_data: &[u8], strength: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(output);
-    log("Noise reduction successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn apply_emboss(image_data: &[u8]) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Emboss effect function called");
     
     // Convert to RGB8 format for pixel manipulation
     let rgb_img = img.to_rgb8();
@@ -1130,14 +1070,12 @@ pub fn apply_emboss(image_data: &[u8]) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(output);
-    log("Emboss effect successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn histogram_equalization(image_data: &[u8]) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Histogram equalization function called");
     
     // Convert to RGB8 format for pixel manipulation
     let mut rgb_img = img.to_rgb8();
@@ -1197,17 +1135,14 @@ pub fn histogram_equalization(image_data: &[u8]) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Histogram equalization successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn adjust_highlights(image_data: &[u8], amount: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Highlight adjustment function called");
     
     if amount == 0.0 {
-        log("No highlight adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -1244,17 +1179,14 @@ pub fn adjust_highlights(image_data: &[u8], amount: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Highlight adjustment successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn adjust_shadows(image_data: &[u8], amount: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Shadow adjustment function called");
     
     if amount == 0.0 {
-        log("No shadow adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -1291,17 +1223,14 @@ pub fn adjust_shadows(image_data: &[u8], amount: f32) -> Vec<u8> {
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Shadow adjustment successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn adjust_curves(image_data: &[u8], red_gamma: f32, green_gamma: f32, blue_gamma: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Color curves adjustment function called");
     
     if red_gamma == 1.0 && green_gamma == 1.0 && blue_gamma == 1.0 {
-        log("No curve adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -1337,23 +1266,20 @@ pub fn adjust_curves(image_data: &[u8], red_gamma: f32, green_gamma: f32, blue_g
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Color curves adjustment successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn adjust_levels(image_data: &[u8], black_point: u8, white_point: u8, gamma: f32) -> Vec<u8> {
     let img = load_image(image_data);
-    log("Levels correction function called");
     
     // Validate input parameters
     if black_point >= white_point {
-        log("Invalid levels: black point must be less than white point");
+        warn("Invalid levels: black point must be less than white point");
         return image_data.to_vec();
     }
     
     if black_point == 0 && white_point == 255 && gamma == 1.0 {
-        log("No levels adjustment needed, returning original image");
         return image_data.to_vec();
     }
     
@@ -1403,14 +1329,12 @@ pub fn adjust_levels(image_data: &[u8], black_point: u8, white_point: u8, gamma:
     }
     
     let processed = image::DynamicImage::ImageRgb8(rgb_img);
-    log("Levels correction successful");
     to_bytes(&processed)
 }
 
 #[wasm_bindgen]
 pub fn calculate_histogram(image_data: &[u8]) -> Vec<u32> {
     let img = load_image(image_data);
-    log("Calculate histogram function called");
     
     // Convert to RGB8 format for pixel analysis
     let rgb_img = img.to_rgb8();
@@ -1446,6 +1370,5 @@ pub fn calculate_histogram(image_data: &[u8]) -> Vec<u32> {
         result.push(*count);
     }
     
-    log("Histogram calculation successful");
     result
 }
