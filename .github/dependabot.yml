@@ -14,6 +14,9 @@ updates:
       # typescript-eslint が TypeScript 7 に対応したら外す
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # CI で使う Node.js のメジャーバージョンに合わせる
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /crates/image-app

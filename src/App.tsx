@@ -1,9 +1,10 @@
 import { useState, useReducer, useEffect, useCallback, useRef, useEffectEvent } from 'react';
 import './App.css';
 import init, * as wasm from './pkg/image_app.js';
-import ReactCrop, { type Crop } from 'react-image-crop';
+import { ReactCrop, type Crop } from 'react-image-crop';
 import 'react-image-crop/dist/ReactCrop.css';
 import { canRedo, canUndo, hasUnsavedChanges, redo, saveSnapshot, undo, type Snapshot } from './utils/history';
+import { createImageUrl } from './utils/createImageUrl';
 import { toEditableImage } from './utils/toEditableImage';
 import { useImageWorker, type ImageAdjustments } from './hooks/useImageWorker';
 
@@ -436,7 +437,7 @@ function App() {
         // 変換中に別のファイルが選ばれた場合は、古い結果を捨てる
         if (latestFileRef.current !== file) return;
         
-        const url = URL.createObjectURL(new Blob([editable]));
+        const url = createImageUrl(editable);
         dispatch({ type: 'SET_IMAGE', payload: { data: editable, url, fileName: file.name } });
         
         // Save initial state to history after image load
@@ -669,7 +670,7 @@ function App() {
 
   // 処理結果を表示し、以前の処理結果の URL を解放する。元画像の URL は履歴が参照するので解放しない
   const showResult = (data: Uint8Array) => {
-    const url = URL.createObjectURL(new Blob([data]));
+    const url = createImageUrl(data);
     dispatch({ type: 'SET_PROCESSED_IMAGE', payload: url });
     if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
     resultUrlRef.current = url;
@@ -825,7 +826,7 @@ function App() {
     setTimeout(() => {
       try {
         const rotated = wasm.rotate(state.originalImage!.data, angle);
-        const url = URL.createObjectURL(new Blob([rotated]));
+        const url = createImageUrl(rotated);
         dispatch({type: 'SET_IMAGE', payload: {data: rotated, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -851,7 +852,7 @@ function App() {
       try {
         const flipped = wasm.flip_horizontal(state.originalImage!.data);
         console.log('Horizontal flip result length:', flipped.length);
-        const url = URL.createObjectURL(new Blob([flipped]));
+        const url = createImageUrl(flipped);
         dispatch({type: 'SET_IMAGE', payload: {data: flipped, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -879,7 +880,7 @@ function App() {
       try {
         const flipped = wasm.flip_vertical(state.originalImage!.data);
         console.log('Vertical flip result length:', flipped.length);
-        const url = URL.createObjectURL(new Blob([flipped]));
+        const url = createImageUrl(flipped);
         dispatch({type: 'SET_IMAGE', payload: {data: flipped, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -904,7 +905,7 @@ function App() {
     try {
       const rotated = wasm.rotate_arbitrary(state.originalImage.data, rotationAngle);
       console.log('Arbitrary rotation result length:', rotated.length);
-      const url = URL.createObjectURL(new Blob([rotated]));
+      const url = createImageUrl(rotated);
       dispatch({type: 'SET_IMAGE', payload: {data: rotated, url}});
       // Save state after operation for redo functionality
       setTimeout(() => {
@@ -925,7 +926,7 @@ function App() {
     try {
       const resized = wasm.resize(state.originalImage.data, state.resizeParams.width, state.resizeParams.height);
       console.log('Resize result length:', resized.length);
-      const url = URL.createObjectURL(new Blob([resized]));
+      const url = createImageUrl(resized);
       dispatch({type: 'SET_IMAGE', payload: {data: resized, url}});
       // Save state after operation for redo functionality
       setTimeout(() => {
@@ -966,7 +967,7 @@ function App() {
       try {
         const grayscaled = wasm.to_grayscale(state.originalImage!.data);
         console.log('Grayscale result length:', grayscaled.length);
-        const url = URL.createObjectURL(new Blob([grayscaled]));
+        const url = createImageUrl(grayscaled);
         dispatch({type: 'SET_IMAGE', payload: {data: grayscaled, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -993,7 +994,7 @@ function App() {
       try {
         const sepiaed = wasm.apply_sepia(state.originalImage!.data);
         console.log('Sepia result length:', sepiaed.length);
-        const url = URL.createObjectURL(new Blob([sepiaed]));
+        const url = createImageUrl(sepiaed);
         dispatch({type: 'SET_IMAGE', payload: {data: sepiaed, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -1020,7 +1021,7 @@ function App() {
       try {
         const embossed = wasm.apply_emboss(state.originalImage!.data);
         console.log('Emboss result length:', embossed.length);
-        const url = URL.createObjectURL(new Blob([embossed]));
+        const url = createImageUrl(embossed);
         dispatch({type: 'SET_IMAGE', payload: {data: embossed, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -1047,7 +1048,7 @@ function App() {
       try {
         const equalized = wasm.histogram_equalization(state.originalImage!.data);
         console.log('Histogram equalization result length:', equalized.length);
-        const url = URL.createObjectURL(new Blob([equalized]));
+        const url = createImageUrl(equalized);
         dispatch({type: 'SET_IMAGE', payload: {data: equalized, url}});
         // Save state after operation for redo functionality
         setTimeout(() => {
@@ -1279,7 +1280,7 @@ function App() {
         cropParams.height
       );
       console.log('Crop result length:', cropped.length);
-      const url = URL.createObjectURL(new Blob([cropped]));
+      const url = createImageUrl(cropped);
       dispatch({type: 'SET_IMAGE', payload: {data: cropped, url}});
       // Save state after operation for redo functionality
       setTimeout(() => {
